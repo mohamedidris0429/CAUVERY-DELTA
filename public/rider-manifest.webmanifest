@@ -1,0 +1,16 @@
+{
+  "name": "Cauvery Delta Rider",
+  "short_name": "Delta Rider",
+  "description": "Two-wheeler ride booking across Thanjavur, Tiruvarur, Nagapattinam, and Mayiladuthurai with Men's Rides and Women Safety Plus.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "./assets/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

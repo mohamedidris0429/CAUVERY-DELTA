@@ -7,8 +7,13 @@
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
+    "build:rider": "vite build --config vite.rider.config.ts",
+    "build:captain": "vite build --config vite.captain.config.ts",
+    "build:admin": "vite build --config vite.admin.config.ts",
+    "build:all": "npm run build && npm run build:rider && npm run build:captain && npm run build:admin",
+    "sync:mobile": "npm run build:rider && npm run build:captain && cp -r dist-rider/* mobile/rider/android/app/src/main/assets/public/ && cp -r dist-captain/* mobile/captain/android/app/src/main/assets/public/",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist dist-rider dist-captain dist-admin server.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
@@ -21,6 +26,7 @@
     "eslint": "^10.16.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",

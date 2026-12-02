@@ -5,6 +5,7 @@ import {
   getCauveryCoverageReport,
   searchCauveryLocations,
 } from '../data/cauveryDeltaLocations.ts';
+import { apiUrl } from '../lib/api.ts';
 import type { CauveryDistrict, CauveryLocation } from '../types/mobility.ts';
 import { DeltaMapPanel } from './DeltaMapPanel.tsx';
 
@@ -38,7 +39,7 @@ export function DeltaAtlasView({ language }: DeltaAtlasViewProps) {
     setAdvisoryBusy(true);
     setAdvisoryError(null);
     try {
-      const resp = await fetch('/api/ai/search-grounding', {
+      const resp = await fetch(apiUrl('/api/ai/search-grounding'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

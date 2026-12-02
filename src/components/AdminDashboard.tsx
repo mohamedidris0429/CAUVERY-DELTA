@@ -1,48 +1,98 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
   CheckCircle2,
   Database,
+  Download,
   Globe2,
   IndianRupee,
+  MapPin,
+  MessageSquare,
+  Percent,
   ShieldCheck,
 } from 'lucide-react';
+import { apiUrl } from '../lib/api.ts';
 import { getCauveryCoverageReport } from '../data/cauveryDeltaLocations.ts';
 import {
+  adminReplySupportTicket,
   adminUpdateEmergencyAlertStatus,
   adminUpdateIncidentStatus,
   adminVerifyDriver,
   upsertFareSetting,
+  upsertPlatformConfig,
 } from '../services/firestoreMobility.ts';
 import type {
+  DriverLiveLocation,
   DriverProfile,
   EmergencyAlert,
   FareSetting,
   GenderVerified,
+  PlatformConfig,
   RideRecord,
   SafetyIncident,
+  SupportTicket,
+  UserProfile,
   VerificationStatus,
 } from '../types/mobility.ts';
+import { DeltaMapPanel } from './DeltaMapPanel.tsx';
 
 interface AdminDashboardProps {
   isAdmin: boolean;
+  adminUid: string | null;
   drivers: DriverProfile[];
+  onlineDrivers: DriverLiveLocation[];
   rides: RideRecord[];
+  users: UserProfile[];
   fareSettings: FareSetting[];
+  platformConfig: PlatformConfig;
   emergencyAlerts: EmergencyAlert[];
   safetyIncidents: SafetyIncident[];
+  supportTickets: SupportTicket[];
+}
+
+function escapeCsvCell(val: unknown): string {
+  const str = val === null || val === undefined ? '' : String(val);
+  if (/[",\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: unknown[][]): void {
+  const csvLines = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((r) => r.map(escapeCsvCell).join(',')),
+  ];
+  const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export function AdminDashboard({
   isAdmin,
+  adminUid,
   drivers,
+  onlineDrivers,
   rides,
+  users,
   fareSettings,
+  platformConfig,
   emergencyAlerts,
   safetyIncidents,
+  supportTickets,
 }: AdminDashboardProps) {
   const [editingFares, setEditingFares] = useState<Record<string, FareSetting>>({});
+  const [commissionDraft, setCommissionDraft] = useState<number>(platformConfig.commissionPercent);
+  const [ticketFilter, setTicketFilter] = useState<'ALL' | 'LOST_AND_FOUND' | 'OPEN'>('ALL');
+  const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
+
   const [opsPrompt, setOpsPrompt] = useState(
     'Analyze fleet readiness across Thanjavur, Tiruvarur, Nagapattinam, and Mayiladuthurai, and recommend Women Safety Plus dispatch priorities.'
   );
@@ -70,14 +120,17 @@ export function AdminDashboard({
     setEditingFares(next);
   }, [fareSettings]);
 
-  // Poll Deep Research job if running
+  useEffect(() => {
+    setCommissionDraft(platformConfig.commissionPercent);
+  }, [platformConfig.commissionPercent]);
+
   useEffect(() => {
     if (!researchJob || researchJob.status === 'completed' || researchJob.status === 'failed') {
       return;
     }
     const timer = setInterval(async () => {
       try {
-        const resp = await fetch(`/api/ai/deep-research/${researchJob.id}`);
+        const resp = await fetch(apiUrl(`/api/ai/deep-research/${researchJob.id}`));
         const data = (await resp.json()) as {
           interactionId: string;
           status: string;
@@ -93,11 +146,19 @@ export function AdminDashboard({
           });
         }
       } catch {
-        // Keep polling on transient error
+        // Keep polling
       }
     }, 8000);
     return () => clearInterval(timer);
   }, [researchJob]);
+
+  const filteredTickets = useMemo(() => {
+    return supportTickets.filter((t) => {
+      if (ticketFilter === 'LOST_AND_FOUND') return t.category === 'LOST_AND_FOUND';
+      if (ticketFilter === 'OPEN') return t.status !== 'RESOLVED';
+      return true;
+    });
+  }, [supportTickets, ticketFilter]);
 
   if (!isAdmin) {
     return (
@@ -116,8 +177,15 @@ export function AdminDashboard({
   const activeRidesCount = rides.filter(
     (r) => !['RIDE_COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_DRIVER', 'NO_DRIVER_AVAILABLE'].includes(r.status)
   ).length;
+  const completedRides = rides.filter((r) => r.status === 'RIDE_COMPLETED');
+  const grossFareInr = completedRides.reduce(
+    (sum, r) => sum + (r.finalFareInr ?? r.estimatedFareInr),
+    0
+  );
+  const platformFeeInr = Math.round(grossFareInr * (platformConfig.commissionPercent / 100));
   const openSosCount = emergencyAlerts.filter((a) => a.status !== 'RESOLVED').length;
   const womenPlusDriversCount = drivers.filter((d) => d.womenSafetyPlusVerified).length;
+  const openTicketsCount = supportTickets.filter((t) => t.status !== 'RESOLVED').length;
 
   const handleVerifyDriverAction = async (
     drv: DriverProfile,
@@ -141,23 +209,100 @@ export function AdminDashboard({
     setAdminStatusMsg(`Saved fare matrix for ${id}.`);
   };
 
+  const handleSaveCommission = async () => {
+    await upsertPlatformConfig(commissionDraft, adminUid ?? undefined);
+    setAdminStatusMsg(`Platform commission updated to ${commissionDraft}%.`);
+  };
+
+  const handleReplySupportTicket = async (ticketId: string) => {
+    const replyText = (ticketReplies[ticketId] || '').trim();
+    if (replyText.length < 2) return;
+    await adminReplySupportTicket(ticketId, replyText);
+    setTicketReplies((prev) => ({ ...prev, [ticketId]: '' }));
+    setAdminStatusMsg(`Replied and resolved support ticket ${ticketId}.`);
+  };
+
+  const handleExportRidesCsv = () => {
+    downloadCsvFile(
+      'cauvery_delta_rides_report.csv',
+      ['Ride ID', 'Customer', 'Captain', 'Service', 'Vehicle', 'Status', 'Pickup', 'Dropoff', 'Distance (m)', 'Est Fare INR', 'Final Fare INR', 'Payment Method', 'Payment Status'],
+      rides.map((r) => [
+        r.id,
+        r.customerName,
+        r.driverName || 'Unassigned',
+        r.serviceType,
+        r.vehicleType,
+        r.status,
+        r.pickupLabel,
+        r.dropoffLabel,
+        r.routeDistanceMeters,
+        r.estimatedFareInr,
+        r.finalFareInr ?? r.estimatedFareInr,
+        r.paymentMethod || 'CASH',
+        r.paymentStatus,
+      ])
+    );
+  };
+
+  const handleExportCaptainPayoutsCsv = () => {
+    const rate = platformConfig.commissionPercent / 100;
+    downloadCsvFile(
+      'cauvery_delta_captain_payouts.csv',
+      ['Captain UID', 'Name', 'Vehicle', 'Plate', 'District', 'Verification', 'Completed Rides', 'Gross Fare INR', 'Commission INR', 'Net Payout INR'],
+      drivers.map((drv) => {
+        const drvRides = completedRides.filter((r) => r.driverId === drv.uid);
+        const gross = drvRides.reduce((s, r) => s + (r.finalFareInr ?? r.estimatedFareInr), 0);
+        const comm = Math.round(gross * rate);
+        return [
+          drv.uid,
+          drv.fullName,
+          drv.vehicleType,
+          drv.vehiclePlate,
+          drv.district,
+          drv.verificationStatus,
+          drvRides.length,
+          gross,
+          comm,
+          gross - comm,
+        ];
+      })
+    );
+  };
+
+  const handleExportSafetyCsv = () => {
+    downloadCsvFile(
+      'cauvery_delta_safety_report.csv',
+      ['Record Type', 'ID', 'Ride ID', 'Severity / Status', 'Lat', 'Lng', 'Details'],
+      [
+        ...emergencyAlerts.map((a) => ['SOS_ALERT', a.id, a.rideId, a.status, a.lat, a.lng, a.deliveryStatus]),
+        ...safetyIncidents.map((s) => [s.incidentType, s.id, s.rideId, `${s.severity} / ${s.status}`, s.lat ?? '', s.lng ?? '', s.description]),
+      ]
+    );
+  };
+
   const handleRunOpsThinking = async () => {
     setOpsBusy(true);
     setOpsError(null);
     try {
-      const resp = await fetch('/api/ai/ops-thinking', {
+      const resp = await fetch(apiUrl('/api/ai/ops-thinking'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: opsPrompt,
           metricsSummary: {
             totalDrivers: drivers.length,
+            onlineDriversNow: onlineDrivers.length,
             approvedDrivers: drivers.filter((d) => d.verificationStatus === 'APPROVED').length,
             womenSafetyPlusVerifiedDrivers: womenPlusDriversCount,
+            totalUsers: users.length,
             totalRidesRecorded: rides.length,
+            completedRidesCount: completedRides.length,
+            grossFareInr,
+            commissionPercent: platformConfig.commissionPercent,
             activeRidesNow: activeRidesCount,
             openSosAlerts: openSosCount,
             openSafetyIncidents: safetyIncidents.filter((s) => s.status !== 'RESOLVED').length,
+            openSupportTickets: openTicketsCount,
           },
         }),
       });
@@ -178,7 +323,7 @@ export function AdminDashboard({
     setResearchBusy(true);
     setOpsError(null);
     try {
-      const resp = await fetch('/api/ai/deep-research', {
+      const resp = await fetch(apiUrl('/api/ai/deep-research'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: researchTopic }),
@@ -216,24 +361,38 @@ export function AdminDashboard({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       {/* Live KPI Summary (No Fake Numbers) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-6 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs font-semibold text-slate-500">Registered Captains</p>
           <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{drivers.length}</p>
           <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-            {womenPlusDriversCount} Women Safety Plus verified
+            {onlineDrivers.length} online · {womenPlusDriversCount} Women+
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-semibold text-slate-500">Total Rides Recorded</p>
-          <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{rides.length}</p>
-          <p className="text-xs text-slate-600 mt-0.5 tabular-nums">{activeRidesCount} active now</p>
+          <p className="text-xs font-semibold text-slate-500">Total Users</p>
+          <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{users.length}</p>
+          <p className="text-xs text-slate-600 mt-0.5 tabular-nums">Verified accounts</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs font-semibold text-slate-500">Open SOS Alerts</p>
-          <p className="text-2xl font-bold text-red-700 tabular-nums mt-1">{openSosCount}</p>
+          <p className="text-xs font-semibold text-slate-500">Rides Recorded</p>
+          <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{rides.length}</p>
           <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-            {emergencyAlerts.length} total alerts
+            {completedRides.length} done · {activeRidesCount} active
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs font-semibold text-slate-500">Gross / Fee ({platformConfig.commissionPercent}%)</p>
+          <p className="text-2xl font-bold text-teal-800 tabular-nums mt-1">₹{grossFareInr}</p>
+          <p className="text-xs text-slate-600 mt-0.5 tabular-nums">Fee: ₹{platformFeeInr}</p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs font-semibold text-slate-500">Open SOS / Tickets</p>
+          <p className="text-2xl font-bold text-red-700 tabular-nums mt-1">
+            {openSosCount} / {openTicketsCount}
+          </p>
+          <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+            {emergencyAlerts.length} SOS · {supportTickets.length} tickets
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -252,6 +411,89 @@ export function AdminDashboard({
           {adminStatusMsg}
         </p>
       )}
+
+      {/* Phase 10: Live Captain Fleet Map + Commission Control + CSV Reports */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-teal-700" />
+              Live Cauvery Delta Captain Map ({onlineDrivers.length} Online)
+            </h2>
+          </div>
+          <DeltaMapPanel
+            pickup={null}
+            dropoff={null}
+            onlineDrivers={onlineDrivers}
+            serviceType="MENS_RIDES"
+            heightClass="h-[320px]"
+          />
+        </section>
+
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Percent className="w-4 h-4 text-teal-700" />
+            Commission Config &amp; Operational CSV Reports
+          </h2>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+            <label className="block font-bold text-slate-800">
+              Platform Commission Rate (% of ride fare, 0–40%)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                max={40}
+                step={0.5}
+                value={commissionDraft}
+                onChange={(e) => setCommissionDraft(Number(e.target.value))}
+                className="w-28 px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => void handleSaveCommission()}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+              >
+                Save Rate
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Applies to newly completed rides &amp; Captain earnings analytics.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <p className="font-bold text-slate-800">Downloadable Operations Reports (CSV)</p>
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={handleExportRidesCsv}
+                className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer"
+              >
+                <span>Export All Rides &amp; Fare Ledger ({rides.length})</span>
+                <Download className="w-4 h-4 text-teal-700" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCaptainPayoutsCsv}
+                className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer"
+              >
+                <span>Export Captain Payouts &amp; Commission ({drivers.length})</span>
+                <Download className="w-4 h-4 text-teal-700" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportSafetyCsv}
+                className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer"
+              >
+                <span>Export SOS &amp; Safety Audit Log ({emergencyAlerts.length + safetyIncidents.length})</span>
+                <Download className="w-4 h-4 text-red-700" />
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
 
       {/* Women Safety Plus & Captain Verification Queue */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
@@ -335,6 +577,71 @@ export function AdminDashboard({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      {/* Phase 9: Customer Support & Lost and Found Inbox */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-teal-700" />
+            Support Tickets &amp; Lost &amp; Found Queue ({filteredTickets.length})
+          </h2>
+          <div className="flex bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+            {(['ALL', 'LOST_AND_FOUND', 'OPEN'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setTicketFilter(f)}
+                className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  ticketFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {f === 'ALL' ? 'All' : f === 'LOST_AND_FOUND' ? 'Lost & Found' : 'Open'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredTickets.length === 0 ? (
+          <p className="text-xs text-slate-500">No support tickets matching filter.</p>
+        ) : (
+          <div className="space-y-3 text-xs">
+            {filteredTickets.map((t) => (
+              <div key={t.id} className="border border-slate-200 rounded-lg p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">
+                    [{t.category}] {t.subject}
+                  </span>
+                  <span className="font-semibold text-teal-800">{t.status}</span>
+                </div>
+                <p className="text-slate-700">{t.message}</p>
+                {t.adminReply && (
+                  <p className="bg-teal-50 border border-teal-200 rounded px-2.5 py-1.5 text-teal-900">
+                    <span className="font-bold">Replied:</span> {t.adminReply}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={ticketReplies[t.id] || ''}
+                    onChange={(e) =>
+                      setTicketReplies((prev) => ({ ...prev, [t.id]: e.target.value }))
+                    }
+                    placeholder="Write official Admin reply & resolve..."
+                    className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleReplySupportTicket(t.id)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                  >
+                    Reply &amp; Resolve
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>

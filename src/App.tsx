@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Shield } from 'lucide-react';
 import { auth } from './lib/firebase.ts';
+import { registerWebPushToken, subscribeForegroundFcm } from './lib/fcm.ts';
 import { DEFAULT_FARE_SETTINGS } from './lib/fareEngine.ts';
 import {
   checkIsAdmin,
   ensureUserProfile,
+  markNotificationAsRead,
   signInWithGoogle,
   signOutUser,
   subscribeAllDriversAdmin,
   subscribeAllEmergencyAlertsAdmin,
   subscribeAllRidesAdmin,
   subscribeAllSafetyIncidentsAdmin,
+  subscribeAllSupportTicketsAdmin,
+  subscribeAllUsersAdmin,
   subscribeCustomerEmergencyAlerts,
   subscribeCustomerRides,
   subscribeDriverAssignedRides,
@@ -20,111 +23,40 @@ import {
   subscribeMyDriverProfile,
   subscribeMySafetyIncidents,
   subscribeMySupportTickets,
+  subscribeNotifications,
   subscribeOnlineDriverLocations,
+  subscribePlatformConfig,
+  subscribeSavedLocations,
   subscribeSearchingRidesForDriver,
-  subscribeTripSharePublic,
   subscribeTrustedContacts,
+  subscribeUserProfile,
+  subscribeWalletLedger,
 } from './services/firestoreMobility.ts';
 import type {
+  AppNotification,
   DriverLiveLocation,
   DriverProfile,
   EmergencyAlert,
   FareSetting,
+  PlatformConfig,
   RideRecord,
   SafetyIncident,
+  SavedLocation,
   SupportTicket,
-  TripShare,
   TrustedContact,
+  UserProfile,
+  WalletLedgerEntry,
 } from './types/mobility.ts';
 import { AdminDashboard } from './components/AdminDashboard.tsx';
 import { CaptainDashboard } from './components/CaptainDashboard.tsx';
 import { CustomerPortal } from './components/CustomerPortal.tsx';
 import { DeltaAtlasView } from './components/DeltaAtlasView.tsx';
-import { DeltaMapPanel } from './components/DeltaMapPanel.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { LiveSharePublicView } from './components/LiveSharePublicView.tsx';
 import { QuotaBanner } from './components/QuotaBanner.tsx';
 import { TopNav, type AppTab } from './components/TopNav.tsx';
 import { WomenSafetyHub } from './components/WomenSafetyHub.tsx';
 
-function LiveSharePublicView({ shareId }: { shareId: string }) {
-  const [share, setShare] = useState<TripShare | null | undefined>(undefined);
-
-  useEffect(() => {
-    const unsub = subscribeTripSharePublic(shareId, setShare);
-    return () => unsub();
-  }, [shareId]);
-
-  return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8">
-      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <Shield className="w-5 h-5 text-rose-800" />
-            <h1 className="text-base font-bold text-slate-900">
-              Cauvery Delta Mobility · Live Trip Share
-            </h1>
-          </div>
-          <a href="/" className="text-xs font-semibold text-teal-700 underline">
-            Open Main App
-          </a>
-        </div>
-
-        {share === undefined ? (
-          <p className="text-sm text-slate-600">Loading shared trip telemetry...</p>
-        ) : share === null ? (
-          <p className="text-sm text-slate-600">
-            This live trip share session was not found or has ended.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-lg p-4">
-              <div>
-                <p className="text-slate-500">Passenger</p>
-                <p className="font-bold text-slate-900">{share.customerName}</p>
-              </div>
-              <div>
-                <p className="text-slate-500">Service &amp; Vehicle</p>
-                <p className="font-bold text-slate-900">
-                  {share.serviceType === 'WOMEN_SAFETY_PLUS' ? 'Women Safety Plus' : "Men's Rides"} · {share.vehicleType}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Pickup</p>
-                <p className="font-semibold text-slate-800">{share.pickupLabel}</p>
-              </div>
-              <div>
-                <p className="text-slate-500">Dropoff</p>
-                <p className="font-semibold text-slate-800">{share.dropoffLabel}</p>
-              </div>
-              <div>
-                <p className="text-slate-500">Assigned Captain</p>
-                <p className="font-semibold text-slate-800">{share.driverName || 'Searching...'}</p>
-              </div>
-              <div>
-                <p className="text-slate-500">Status</p>
-                <p className="font-bold text-teal-800">{share.status.replace(/_/g, ' ')}</p>
-              </div>
-            </div>
-
-            {typeof share.currentLat === 'number' && typeof share.currentLng === 'number' && (
-              <DeltaMapPanel
-                pickup={{
-                  lat: share.currentLat,
-                  lng: share.currentLng,
-                  label: share.pickupLabel,
-                }}
-                dropoff={null}
-                serviceType={share.serviceType}
-                focusCenter={{ lat: share.currentLat, lng: share.currentLng }}
-                heightClass="h-[340px]"
-              />
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function MobilityAppShell() {
   const [activeTab, setActiveTab] = useState<AppTab>('customer');
@@ -133,10 +65,20 @@ function MobilityAppShell() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [pushStatusMessage, setPushStatusMessage] = useState<string | null>(null);
+  const [fcmToken, setFcmToken] = useState<string | null>(null);
 
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [fareSettings, setFareSettings] = useState<FareSetting[]>(DEFAULT_FARE_SETTINGS);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>({
+    id: 'commission',
+    commissionPercent: 15,
+  });
   const [onlineDrivers, setOnlineDrivers] = useState<DriverLiveLocation[]>([]);
   const [myRides, setMyRides] = useState<RideRecord[]>([]);
+  const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
+  const [walletLedger, setWalletLedger] = useState<WalletLedgerEntry[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [trustedContacts, setTrustedContacts] = useState<TrustedContact[]>([]);
   const [emergencyAlerts, setEmergencyAlerts] = useState<EmergencyAlert[]>([]);
   const [safetyIncidents, setSafetyIncidents] = useState<SafetyIncident[]>([]);
@@ -150,8 +92,9 @@ function MobilityAppShell() {
   const [adminRides, setAdminRides] = useState<RideRecord[]>([]);
   const [adminAlerts, setAdminAlerts] = useState<EmergencyAlert[]>([]);
   const [adminIncidents, setAdminIncidents] = useState<SafetyIncident[]>([]);
+  const [adminSupportTickets, setAdminSupportTickets] = useState<SupportTicket[]>([]);
+  const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
 
-  // Check if URL has ?share=<shareId>
   const shareId = new URLSearchParams(window.location.search).get('share');
 
   useEffect(() => {
@@ -160,13 +103,13 @@ function MobilityAppShell() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
-  // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
         try {
-          await ensureUserProfile(nextUser, language);
+          const profile = await ensureUserProfile(nextUser, language);
+          setUserProfile(profile);
           const adminFlag = await checkIsAdmin(nextUser);
           setIsAdmin(adminFlag);
         } catch {
@@ -174,7 +117,13 @@ function MobilityAppShell() {
         }
       } else {
         setIsAdmin(false);
+        setUserProfile(null);
+        setFcmToken(null);
+        setPushStatusMessage(null);
         setMyRides([]);
+        setSavedLocations([]);
+        setWalletLedger([]);
+        setNotifications([]);
         setTrustedContacts([]);
         setEmergencyAlerts([]);
         setSafetyIncidents([]);
@@ -186,18 +135,24 @@ function MobilityAppShell() {
         setAdminRides([]);
         setAdminAlerts([]);
         setAdminIncidents([]);
+        setAdminSupportTickets([]);
+        setAdminUsers([]);
       }
     });
     return () => unsub();
   }, []);
 
-  // Signed-in user subscriptions
   useEffect(() => {
     if (!user) return;
     const unsubs = [
+      subscribeUserProfile(user.uid, setUserProfile),
       subscribeFareSettings(setFareSettings),
+      subscribePlatformConfig(setPlatformConfig),
       subscribeOnlineDriverLocations(setOnlineDrivers),
       subscribeCustomerRides(user.uid, setMyRides),
+      subscribeSavedLocations(user.uid, setSavedLocations),
+      subscribeWalletLedger(user.uid, setWalletLedger),
+      subscribeNotifications(user.uid, setNotifications),
       subscribeTrustedContacts(user.uid, setTrustedContacts),
       subscribeCustomerEmergencyAlerts(user.uid, setEmergencyAlerts),
       subscribeMySafetyIncidents(user.uid, setSafetyIncidents),
@@ -205,12 +160,22 @@ function MobilityAppShell() {
       subscribeMyDriverProfile(user.uid, setMyDriverProfile),
       subscribeDriverAssignedRides(user.uid, setDriverAssignedRides),
     ];
+
+    let unsubFcmForeground = () => {};
+    void subscribeForegroundFcm((payload) => {
+      const title = payload.notification?.title || 'Cauvery Delta Update';
+      const body = payload.notification?.body || '';
+      setPushStatusMessage(`${title}${body ? `: ${body}` : ''}`);
+    }).then((fn) => {
+      unsubFcmForeground = fn;
+    });
+
     return () => {
       unsubs.forEach((u) => u());
+      unsubFcmForeground();
     };
   }, [user?.uid]);
 
-  // Approved driver searching rides subscription
   useEffect(() => {
     if (!user || !myDriverProfile || myDriverProfile.verificationStatus !== 'APPROVED') {
       setDriverSearchingRides([]);
@@ -220,7 +185,6 @@ function MobilityAppShell() {
     return () => unsub();
   }, [user?.uid, myDriverProfile]);
 
-  // Admin subscriptions
   useEffect(() => {
     if (!user || !isAdmin) return;
     const unsubs = [
@@ -228,11 +192,24 @@ function MobilityAppShell() {
       subscribeAllRidesAdmin(setAdminRides),
       subscribeAllEmergencyAlertsAdmin(setAdminAlerts),
       subscribeAllSafetyIncidentsAdmin(setAdminIncidents),
+      subscribeAllSupportTicketsAdmin(setAdminSupportTickets),
+      subscribeAllUsersAdmin(setAdminUsers),
     ];
     return () => {
       unsubs.forEach((u) => u());
     };
   }, [user?.uid, isAdmin]);
+
+  const handleEnablePush = async () => {
+    if (!user) return;
+    const res = await registerWebPushToken(user.uid);
+    if (res.registered && res.token) {
+      setFcmToken(res.token);
+      setPushStatusMessage('Web Push notifications enabled on this browser.');
+    } else {
+      setPushStatusMessage(res.reason || 'Unable to enable Web Push.');
+    }
+  };
 
   const handleSignIn = async () => {
     setAuthBusy(true);
@@ -275,19 +252,30 @@ function MobilityAppShell() {
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
         authBusy={authBusy}
+        notifications={notifications}
+        onMarkNotificationRead={(id) => {
+          if (user) void markNotificationAsRead(user.uid, id);
+        }}
+        onEnablePush={handleEnablePush}
+        pushStatusMessage={pushStatusMessage}
       />
 
       <main className="flex-1">
         {activeTab === 'customer' && (
           <CustomerPortal
             uid={user?.uid ?? null}
+            user={user}
+            userProfile={userProfile}
             displayName={user?.displayName || user?.email?.split('@')[0] || 'Delta Rider'}
             language={language}
             fareSettings={fareSettings}
             onlineDrivers={onlineDrivers}
             myRides={myRides}
+            savedLocations={savedLocations}
+            walletLedger={walletLedger}
             trustedContacts={trustedContacts}
             myTickets={supportTickets}
+            fcmToken={fcmToken}
             onRequireSignIn={() => void handleSignIn()}
           />
         )}
@@ -299,6 +287,8 @@ function MobilityAppShell() {
             driverProfile={myDriverProfile}
             searchingRides={driverSearchingRides}
             assignedRides={driverAssignedRides}
+            commissionPercent={platformConfig.commissionPercent}
+            myTickets={supportTickets}
             onRequireSignIn={() => void handleSignIn()}
           />
         )}
@@ -319,11 +309,16 @@ function MobilityAppShell() {
         {activeTab === 'admin' && (
           <AdminDashboard
             isAdmin={isAdmin}
+            adminUid={user?.uid ?? null}
             drivers={adminDrivers}
+            onlineDrivers={onlineDrivers}
             rides={adminRides}
+            users={adminUsers}
             fareSettings={fareSettings}
+            platformConfig={platformConfig}
             emergencyAlerts={adminAlerts}
             safetyIncidents={adminIncidents}
+            supportTickets={adminSupportTickets}
           />
         )}
       </main>

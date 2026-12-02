@@ -10,6 +10,7 @@
         "role": { "type": "string", "enum": ["CUSTOMER", "DRIVER", "ADMIN", "SAFETY_ADMIN"] },
         "preferredLanguage": { "type": "string", "enum": ["en", "ta"] },
         "preferredDistrict": { "type": "string", "maxLength": 40 },
+        "walletBalanceInr": { "type": "number" },
         "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -62,6 +63,8 @@
         "isOnline": { "type": "boolean" },
         "totalTrips": { "type": "number" },
         "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "lastRatedRideId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -132,12 +135,23 @@
         "encodedPolyline": { "type": "string", "maxLength": 8000 },
         "estimatedFareInr": { "type": "number" },
         "finalFareInr": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "UPI", "WALLET"] },
         "paymentStatus": { "type": "string", "enum": ["PAYMENT_PENDING", "PAYMENT_COMPLETED", "PAYMENT_FAILED"] },
+        "upiOrderId": { "type": "string", "maxLength": 80 },
+        "upiPaymentId": { "type": "string", "maxLength": 80 },
         "otpVerified": { "type": "boolean" },
         "submittedOtp": { "type": "string", "maxLength": 6 },
         "shareToken": { "type": "string", "maxLength": 64 },
         "rating": { "type": "number" },
         "feedback": { "type": "string", "maxLength": 400 },
+        "customerRating": { "type": "number" },
+        "customerFeedback": { "type": "string", "maxLength": 400 },
+        "offeredDriverId": { "type": "string", "maxLength": 128 },
+        "offerExpiresAtMs": { "type": "number" },
+        "rejectedDriverIds": { "type": "array" },
+        "scheduledTime": { "type": "string", "maxLength": 64 },
+        "couponCode": { "type": "string", "maxLength": 32 },
+        "discountInr": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -219,7 +233,7 @@
       "properties": {
         "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "incidentType": { "type": "string", "enum": ["ROUTE_DEVIATION", "SOS_ALERT", "SAFETY_COMPLAINT", "VERIFICATION_AUDIT"] },
+        "incidentType": { "type": "string", "enum": ["ROUTE_DEVIATION", "SOS_ALERT", "SAFETY_COMPLAINT", "VERIFICATION_AUDIT", "UNEXPECTED_STOP"] },
         "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
         "description": { "type": "string", "minLength": 3, "maxLength": 500 },
         "lat": { "type": "number" },
@@ -260,14 +274,95 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "rideId": { "type": "string", "maxLength": 128 },
-        "category": { "type": "string", "enum": ["SAFETY", "FARE", "GPS_MAP", "ACCOUNT", "GENERAL"] },
+        "category": { "type": "string", "enum": ["SAFETY", "FARE", "GPS_MAP", "ACCOUNT", "LOST_AND_FOUND", "GENERAL"] },
         "subject": { "type": "string", "minLength": 3, "maxLength": 120 },
         "message": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "adminReply": { "type": "string", "maxLength": 800 },
         "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "SavedLocation": {
+      "title": "SavedLocation",
+      "description": "User saved Home, Work, or Favourite coordinates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "enum": ["HOME", "WORK", "FAVOURITE"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "label", "lat", "lng", "createdAt"]
+    },
+    "WalletLedgerEntry": {
+      "title": "WalletLedgerEntry",
+      "description": "Immutable wallet transaction ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountInr": { "type": "number" },
+        "type": { "type": "string", "enum": ["CREDIT", "DEBIT", "REFUND", "PROMO_BONUS"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "amountInr", "type", "description", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app ride and safety notification record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "type": { "type": "string", "enum": ["RIDE", "PAYMENT", "SAFETY", "PROMO", "SYSTEM"] },
+        "read": { "type": "boolean" },
+        "rideId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "type", "read", "createdAt"]
+    },
+    "DriverEarning": {
+      "title": "DriverEarning",
+      "description": "Completed ride earnings and 15% commission ledger entry for a Captain.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fareInr": { "type": "number" },
+        "commissionInr": { "type": "number" },
+        "netEarningsInr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "rideId", "fareInr", "commissionInr", "netEarningsInr", "createdAt"]
+    },
+    "FcmTokenRecord": {
+      "title": "FcmTokenRecord",
+      "description": "FCM Web Push registration token isolated per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "token": { "type": "string", "minLength": 20, "maxLength": 512 },
+        "platform": { "type": "string", "enum": ["web"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "token", "platform", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Admin-configurable platform commission settings.",
+      "type": "object",
+      "properties": {
+        "commissionPercent": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commissionPercent", "updatedAt"]
     },
     "AdminRole": {
       "title": "AdminRole",
@@ -294,6 +389,26 @@
       "schema": { "$ref": "#/entities/TrustedContact" },
       "description": "Trusted emergency contacts for Women Safety Plus."
     },
+    "/users/{userId}/savedLocations/{locationId}": {
+      "schema": { "$ref": "#/entities/SavedLocation" },
+      "description": "Saved Home, Work, and Favourite locations."
+    },
+    "/users/{userId}/walletLedger/{entryId}": {
+      "schema": { "$ref": "#/entities/WalletLedgerEntry" },
+      "description": "Audit ledger of wallet credits and debits."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app ride and safety notifications."
+    },
+    "/users/{userId}/fcmTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmTokenRecord" },
+      "description": "User FCM push tokens."
+    },
+    "/platformSettings/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Admin-managed commission and platform configuration."
+    },
     "/drivers/{driverId}": {
       "schema": { "$ref": "#/entities/DriverProfile" },
       "description": "Verified two-wheeler driver profiles."
@@ -301,6 +416,10 @@
     "/drivers/{driverId}/sensitiveDocs/{docId}": {
       "schema": { "$ref": "#/entities/DriverSensitiveDocument" },
       "description": "Sensitive driver verification documents."
+    },
+    "/drivers/{driverId}/earnings/{earningId}": {
+      "schema": { "$ref": "#/entities/DriverEarning" },
+      "description": "Completed ride earnings and 15% commission ledger."
     },
     "/driverLocations/{driverId}": {
       "schema": { "$ref": "#/entities/DriverLiveLocation" },

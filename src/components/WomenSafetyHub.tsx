@@ -9,6 +9,7 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { apiUrl } from '../lib/api.ts';
 import { useDeviceGps } from '../lib/useDeviceGps.ts';
 import {
   addTrustedContact,
@@ -87,7 +88,7 @@ export function WomenSafetyHub({
     setSafeBusy(true);
     setSafeError(null);
     try {
-      const resp = await fetch('/api/ai/maps-grounding', {
+      const resp = await fetch(apiUrl('/api/ai/maps-grounding'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

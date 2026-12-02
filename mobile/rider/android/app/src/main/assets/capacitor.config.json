@@ -1,0 +1,10 @@
+{
+  "appId": "in.cauverydelta.rider",
+  "appName": "Cauvery Delta Rider",
+  "webDir": "public",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

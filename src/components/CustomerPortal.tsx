@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Bike,
+  Bookmark,
+  CalendarClock,
   CheckCircle2,
   Compass,
+  CreditCard,
   Navigation,
   PhoneCall,
   Share2,
   Shield,
   Star,
+  Tag,
+  Trash2,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import {
@@ -21,14 +28,22 @@ import {
   evaluateRouteDeviation,
   getFareConfigKey,
 } from '../lib/fareEngine.ts';
+import { apiUrl } from '../lib/api.ts';
 import { useDeviceGps } from '../lib/useDeviceGps.ts';
 import {
+  activateScheduledRide,
+  assignRideOfferToDriver,
+  attachRideUpiOrder,
   cancelRideByCustomer,
   createOrGetTripShare,
   createRideBooking,
   createSupportTicket,
+  deleteSavedLocation,
   getRideOtpForCustomer,
+  markNoDriverAvailable,
   reportSafetyIncident,
+  saveUserLocation,
+  sendAppNotification,
   submitCustomerRideFeedback,
   triggerEmergencySos,
 } from '../services/firestoreMobility.ts';
@@ -39,35 +54,48 @@ import type {
   LatLngPoint,
   RideRecord,
   RouteComputation,
+  SavedLocation,
   ServiceType,
   SupportTicket,
   TrustedContact,
+  UserProfile,
   VehicleType,
+  WalletLedgerEntry,
 } from '../types/mobility.ts';
 import { DeltaMapPanel } from './DeltaMapPanel.tsx';
 import { DeltaPlaceInput } from './DeltaPlaceInput.tsx';
 
 interface CustomerPortalProps {
   uid: string | null;
+  user: User | null;
+  userProfile: UserProfile | null;
   displayName: string;
   language: 'en' | 'ta';
   fareSettings: FareSetting[];
   onlineDrivers: DriverLiveLocation[];
   myRides: RideRecord[];
+  savedLocations: SavedLocation[];
+  walletLedger: WalletLedgerEntry[];
   trustedContacts: TrustedContact[];
   myTickets: SupportTicket[];
+  fcmToken?: string | null;
   onRequireSignIn: () => void;
 }
 
 export function CustomerPortal({
   uid,
+  user,
+  userProfile,
   displayName,
   language,
   fareSettings,
   onlineDrivers,
   myRides,
+  savedLocations,
+  walletLedger,
   trustedContacts,
   myTickets,
+  fcmToken,
   onRequireSignIn,
 }: CustomerPortalProps) {
   const [serviceType, setServiceType] = useState<ServiceType>('MENS_RIDES');
@@ -82,14 +110,58 @@ export function CustomerPortal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeOtp, setActiveOtp] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [sosFallbackLinks, setSosFallbackLinks] = useState<{
+    smsHref?: string;
+    waHref?: string;
+  } | null>(null);
+
+  // Phase 1: Saved Locations UI
+  const [saveTitle, setSaveTitle] = useState<'HOME' | 'WORK' | 'FAVOURITE'>('HOME');
+
+  // Phase 2: Scheduled Ride UI
+  const [bookingMode, setBookingMode] = useState<'NOW' | 'SCHEDULED'>('NOW');
+  const [scheduledAtInput, setScheduledAtInput] = useState(() => {
+    const dt = new Date(Date.now() + 30 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  });
+  const reminderSentLocalRef = useRef<Set<string>>(new Set());
+
+  // Phase 3: Automatic Proximity Matching
+  const [matchTelemetry, setMatchTelemetry] = useState<string | null>(null);
+
+  // Phase 4 & 5: Payment, Coupons & Wallet
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'WALLET'>('CASH');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountInr: number } | null>(null);
+  const [gatewayConfig, setGatewayConfig] = useState<{
+    status?: string;
+    gatewayReady: boolean;
+    provider: string;
+    requiredEnvVars: string[];
+  } | null>(null);
+  const [showWalletPanel, setShowWalletPanel] = useState(false);
+  const [walletTopUpAmount, setWalletTopUpAmount] = useState(200);
+
+  // Phase 7 & 9: Ratings & Support (including Lost & Found)
   const [ratingVal, setRatingVal] = useState<number>(5);
   const [feedbackText, setFeedbackText] = useState('');
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketMessage, setTicketMessage] = useState('');
-  const [ticketCategory, setTicketCategory] = useState<'SAFETY' | 'FARE' | 'GPS_MAP' | 'GENERAL'>('GENERAL');
+  const [ticketCategory, setTicketCategory] = useState<
+    'SAFETY' | 'FARE' | 'GPS_MAP' | 'ACCOUNT' | 'LOST_AND_FOUND' | 'GENERAL'
+  >('GENERAL');
   const [showSupportForm, setShowSupportForm] = useState(false);
 
   const { gps, withinDelta, requestFix } = useDeviceGps();
+
+  // Check real payment gateway readiness
+  useEffect(() => {
+    fetch(apiUrl('/api/payment/config'))
+      .then((r) => r.json())
+      .then((d) => setGatewayConfig(d))
+      .catch(() => setGatewayConfig(null));
+  }, []);
 
   // Filter live online two-wheeler captains strictly by service + vehicle
   const matchingOnlineDrivers = useMemo(() => {
@@ -103,7 +175,12 @@ export function CustomerPortal({
     });
   }, [onlineDrivers, serviceType, vehicleType]);
 
-  // Active non-terminal ride
+  // Scheduled upcoming rides (REQUESTED with scheduledTime)
+  const scheduledRides = useMemo(() => {
+    return myRides.filter((r) => r.status === 'REQUESTED' && Boolean(r.scheduledTime));
+  }, [myRides]);
+
+  // Active non-terminal, non-future-scheduled ride
   const activeRide = useMemo(() => {
     const terminal = new Set([
       'RIDE_COMPLETED',
@@ -111,12 +188,142 @@ export function CustomerPortal({
       'CANCELLED_BY_DRIVER',
       'NO_DRIVER_AVAILABLE',
     ]);
-    return myRides.find((r) => !terminal.has(r.status)) ?? null;
+    return (
+      myRides.find(
+        (r) => !terminal.has(r.status) && !(r.status === 'REQUESTED' && Boolean(r.scheduledTime))
+      ) ?? null
+    );
   }, [myRides]);
 
   const unratedCompletedRide = useMemo(() => {
     return myRides.find((r) => r.status === 'RIDE_COMPLETED' && !r.rating) ?? null;
   }, [myRides]);
+
+  const removeServerScheduledJob = async (rideId: string) => {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      await fetch(apiUrl(`/api/rides/schedule/${encodeURIComponent(rideId)}`), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // Non-blocking server registry cleanup
+    }
+  };
+
+  // Phase 2: Client-side synced scheduler for open sessions (fires reminder at T-15m & activates at T-0)
+  useEffect(() => {
+    if (!uid || scheduledRides.length === 0) return;
+    const evaluate = () => {
+      const now = Date.now();
+      for (const sr of scheduledRides) {
+        if (!sr.scheduledTime) continue;
+        const targetMs = Date.parse(sr.scheduledTime);
+        if (!Number.isFinite(targetMs)) continue;
+        if (
+          now >= targetMs - 15 * 60 * 1000 &&
+          now < targetMs &&
+          !reminderSentLocalRef.current.has(sr.id)
+        ) {
+          reminderSentLocalRef.current.add(sr.id);
+          void sendAppNotification(
+            uid,
+            'Scheduled Ride Reminder',
+            `Your ${sr.vehicleType} pickup at ${sr.pickupLabel} starts within 15 minutes.`,
+            'RIDE',
+            sr.id
+          );
+        }
+        if (now >= targetMs) {
+          void activateScheduledRide(sr.id, uid);
+          void removeServerScheduledJob(sr.id);
+        }
+      }
+    };
+    evaluate();
+    const timer = setInterval(evaluate, 15000);
+    return () => clearInterval(timer);
+  }, [uid, scheduledRides]);
+
+  // Phase 3: Automatic Proximity-Based Captain Matching with timeout & reassignment
+  useEffect(() => {
+    if (!uid || !activeRide || activeRide.status !== 'SEARCHING_DRIVER') {
+      setMatchTelemetry(null);
+      return;
+    }
+
+    let cancelled = false;
+    const runMatchStep = async () => {
+      try {
+        const resp = await fetch(apiUrl('/api/dispatch/rank-captains'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pickupLat: activeRide.pickupLat,
+            pickupLng: activeRide.pickupLng,
+            serviceType: activeRide.serviceType,
+            vehicleType: activeRide.vehicleType,
+            rejectedDriverIds: activeRide.rejectedDriverIds || [],
+            candidates: onlineDrivers,
+          }),
+        });
+        if (!resp.ok || cancelled) return;
+        const data = (await resp.json()) as {
+          rankedCaptains: Array<{ driverId: string; distanceMeters: number; etaMinutes: number }>;
+        };
+        const ranked = data.rankedCaptains || [];
+        if (ranked.length === 0) {
+          setMatchTelemetry(
+            'Waiting for nearby eligible two-wheeler Captains (or previously offered Captains declined).'
+          );
+          return;
+        }
+
+        const now = Date.now();
+        const currentOfferActive =
+          Boolean(activeRide.offeredDriverId) &&
+          !(activeRide.rejectedDriverIds || []).includes(activeRide.offeredDriverId || '') &&
+          typeof activeRide.offerExpiresAtMs === 'number' &&
+          activeRide.offerExpiresAtMs > now &&
+          ranked.some((c) => c.driverId === activeRide.offeredDriverId);
+
+        if (currentOfferActive) {
+          const offeredMeta = ranked.find((c) => c.driverId === activeRide.offeredDriverId);
+          const secsLeft = Math.max(1, Math.round(((activeRide.offerExpiresAtMs ?? now) - now) / 1000));
+          setMatchTelemetry(
+            `Offering ride to nearest Captain (${((offeredMeta?.distanceMeters ?? 0) / 1000).toFixed(2)} km away, ~${offeredMeta?.etaMinutes ?? 2} min ETA) · ${secsLeft}s before auto-reassignment.`
+          );
+          return;
+        }
+
+        const nextCandidate = ranked[0];
+        await assignRideOfferToDriver(activeRide.id, nextCandidate.driverId, Date.now() + 30000);
+        if (!cancelled) {
+          setMatchTelemetry(
+            `Assigned direct proximity offer to Captain ${(nextCandidate.distanceMeters / 1000).toFixed(2)} km away (~${nextCandidate.etaMinutes} min ETA).`
+          );
+        }
+      } catch {
+        // Retry on next tick
+      }
+    };
+
+    void runMatchStep();
+    const timer = setInterval(() => void runMatchStep(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [
+    uid,
+    activeRide?.id,
+    activeRide?.status,
+    activeRide?.offeredDriverId,
+    activeRide?.offerExpiresAtMs,
+    activeRide?.rejectedDriverIds,
+    onlineDrivers,
+  ]);
 
   // Fetch customer's private OTP whenever an active ride exists
   useEffect(() => {
@@ -137,7 +344,6 @@ export function CustomerPortal({
     };
   }, [activeRide?.id, uid]);
 
-  // Set pickup from real GPS fix when user clicks "Use My GPS"
   const handleUseMyGps = () => {
     requestFix();
   };
@@ -173,10 +379,17 @@ export function CustomerPortal({
     if (!route || route.source !== 'GOOGLE_ROUTES_API' || route.distanceMeters <= 0) {
       return null;
     }
-    return calculateFareBreakdown(route.distanceMeters, route.durationSeconds, activeFareConfig);
-  }, [route, activeFareConfig]);
+    const base = calculateFareBreakdown(route.distanceMeters, route.durationSeconds, activeFareConfig);
+    if (appliedCoupon && appliedCoupon.discountInr > 0) {
+      return {
+        ...base,
+        discountInr: appliedCoupon.discountInr,
+        totalInr: Math.max(activeFareConfig.minimumFareInr, base.totalInr - appliedCoupon.discountInr),
+      };
+    }
+    return base;
+  }, [route, activeFareConfig, appliedCoupon]);
 
-  // Route Deviation Monitor during RIDE_STARTED when real GPS + route path are present
   const deviationStatus = useMemo(() => {
     if (
       !activeRide ||
@@ -196,10 +409,88 @@ export function CustomerPortal({
     );
   }, [activeRide, gps.lat, gps.lng, gps.accuracyMeters, route]);
 
+  // Live assigned Captain marker merged into map drivers during active ride
+  const mapDriversToDisplay = useMemo(() => {
+    if (activeRide?.driverId) {
+      const assignedLoc = onlineDrivers.find((d) => d.driverId === activeRide.driverId);
+      return assignedLoc ? [assignedLoc] : matchingOnlineDrivers;
+    }
+    return matchingOnlineDrivers;
+  }, [activeRide?.driverId, onlineDrivers, matchingOnlineDrivers]);
+
+  const eligibleRemainingForActiveRide = useMemo(() => {
+    if (!activeRide) return 0;
+    const rejected = new Set(activeRide.rejectedDriverIds || []);
+    return onlineDrivers.filter((d) => {
+      if (!d.isOnline || rejected.has(d.driverId)) return false;
+      if (d.vehicleType !== activeRide.vehicleType) return false;
+      if (activeRide.serviceType === 'WOMEN_SAFETY_PLUS' && !d.womenSafetyPlusVerified) return false;
+      return true;
+    }).length;
+  }, [activeRide, onlineDrivers]);
+
+  const handleSaveLocation = async (target: 'pickup' | 'dropoff') => {
+    setErrorMessage(null);
+    if (!uid) {
+      onRequireSignIn();
+      return;
+    }
+    const point = target === 'pickup' ? pickup : dropoff;
+    if (!point) {
+      setErrorMessage(`Select a ${target} location first before saving.`);
+      return;
+    }
+    try {
+      await saveUserLocation(uid, {
+        title: saveTitle,
+        label: point.label || `${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}`,
+        lat: point.lat,
+        lng: point.lng,
+      });
+      setStatusMessage(`Saved ${saveTitle} location: ${point.label || 'Pinned coordinate'}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to save location.');
+    }
+  };
+
+  const handleApplyCoupon = async () => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const clean = couponInput.trim().toUpperCase();
+    if (!clean) return;
+    try {
+      const resp = await fetch(apiUrl('/api/payment/verify-coupon'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: clean,
+          serviceType,
+          fareInr: fareBreakdown?.totalInr ?? 100,
+        }),
+      });
+      const data = (await resp.json()) as {
+        valid?: boolean;
+        code?: string;
+        discountInr?: number;
+        message?: string;
+        error?: string;
+      };
+      if (!resp.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setErrorMessage(data.error || 'Coupon not valid for this ride.');
+        return;
+      }
+      setAppliedCoupon({ code: data.code || clean, discountInr: data.discountInr || 0 });
+      setStatusMessage(data.message || 'Promo coupon applied.');
+    } catch {
+      setErrorMessage('Unable to validate promo coupon right now.');
+    }
+  };
+
   const handleBookRide = async () => {
     setErrorMessage(null);
     setStatusMessage(null);
-    if (!uid) {
+    if (!uid || !user) {
       onRequireSignIn();
       return;
     }
@@ -209,6 +500,30 @@ export function CustomerPortal({
     }
     if (!route || route.source !== 'GOOGLE_ROUTES_API' || route.distanceMeters <= 0 || !fareBreakdown) {
       setErrorMessage('Wait for Google Routes API to compute the real road route before booking.');
+      return;
+    }
+
+    let scheduledIso: string | undefined;
+    if (bookingMode === 'SCHEDULED') {
+      const ms = Date.parse(scheduledAtInput);
+      if (!Number.isFinite(ms) || ms <= Date.now() + 60 * 1000) {
+        setErrorMessage('Scheduled pickup time must be at least 2 minutes in the future.');
+        return;
+      }
+      scheduledIso = new Date(ms).toISOString();
+    }
+
+    if (paymentMethod === 'UPI' && !gatewayConfig?.gatewayReady) {
+      setErrorMessage(
+        'UPI (Razorpay) is NOT_CONFIGURED on this deployment (missing Razorpay credentials/webhook secret). Please select Cash to complete your booking.'
+      );
+      return;
+    }
+
+    if (paymentMethod === 'WALLET') {
+      setErrorMessage(
+        'Wallet settlement requires Razorpay credentials and GCP IAM roles/datastore.user (FIREBASE_ADMIN_IAM_ENABLED=true). Select Cash to book now.'
+      );
       return;
     }
 
@@ -229,17 +544,87 @@ export function CustomerPortal({
         routeDurationSeconds: route.durationSeconds,
         encodedPolyline: route.encodedPolyline,
         estimatedFareInr: fareBreakdown.totalInr,
+        paymentMethod,
+        scheduledTime: scheduledIso,
+        couponCode: appliedCoupon?.code,
+        discountInr: appliedCoupon?.discountInr,
       });
       setActiveOtp(res.otp);
-      setStatusMessage(
-        serviceType === 'WOMEN_SAFETY_PLUS'
-          ? 'Women Safety Plus ride requested. Searching verified women Captains only.'
-          : 'Ride requested. Searching nearby verified two-wheeler Captains.'
-      );
+
+      if (scheduledIso) {
+        const token = await user.getIdToken();
+        const schedRes = await fetch(apiUrl('/api/rides/schedule'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            rideId: res.rideId,
+            scheduledTime: scheduledIso,
+            serviceType,
+            vehicleType,
+            pickupLabel: pickup.label,
+            dropoffLabel: dropoff.label,
+            fcmToken: fcmToken ?? undefined,
+          }),
+        });
+        const schedData = (await schedRes.json()) as { note?: string };
+        setStatusMessage(
+          `Ride scheduled for ${new Date(scheduledIso).toLocaleString()}. ${schedData.note || ''}`
+        );
+      } else {
+        setStatusMessage(
+          serviceType === 'WOMEN_SAFETY_PLUS'
+            ? 'Women Safety Plus ride requested. Auto-matching verified women Captains.'
+            : 'Ride requested. Auto-matching nearest verified two-wheeler Captain.'
+        );
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to create ride booking.');
     } finally {
       setBookingBusy(false);
+    }
+  };
+
+  const handleInitiateUpiOrder = async (amountInr: number, receipt: string, rideId?: string) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    if (!user) {
+      onRequireSignIn();
+      return;
+    }
+    try {
+      const token = await user.getIdToken();
+      const resp = await fetch(apiUrl('/api/payment/upi/create-order'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ amountInr, receipt }),
+      });
+      const data = (await resp.json()) as {
+        gatewayConfigured?: boolean;
+        orderId?: string;
+        keyId?: string;
+        error?: string;
+      };
+      if (!resp.ok || !data.orderId) {
+        setErrorMessage(
+          data.error ||
+            'UPI payment order requires RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET & RAZORPAY_WEBHOOK_SECRET.'
+        );
+        return;
+      }
+      if (rideId) {
+        await attachRideUpiOrder(rideId, data.orderId);
+      }
+      setStatusMessage(
+        `Razorpay Order ${data.orderId} created (₹${amountInr}). Complete checkout via Razorpay SDK with webhook signature verification.`
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to reach UPI payment endpoint.');
     }
   };
 
@@ -260,12 +645,16 @@ export function CustomerPortal({
   };
 
   const handleTriggerSos = async () => {
-    if (!activeRide || !uid) return;
+    if (!activeRide || !uid || !user) return;
     setErrorMessage(null);
     const lat = gps.lat ?? activeRide.pickupLat;
     const lng = gps.lng ?? activeRide.pickupLng;
     const acc = gps.accuracyMeters ?? 100;
     try {
+      const shareId = await createOrGetTripShare(activeRide, uid);
+      const liveShareUrl = `${window.location.origin}/?share=${shareId}`;
+      setShareUrl(liveShareUrl);
+
       await triggerEmergencySos({
         rideId: activeRide.id,
         customerId: uid,
@@ -274,8 +663,40 @@ export function CustomerPortal({
         accuracyMeters: acc,
         trustedContactsCount: trustedContacts.length,
       });
+
+      const token = await user.getIdToken();
+      const sosRes = await fetch(apiUrl('/api/safety/dispatch-sos'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          rideId: activeRide.id,
+          lat,
+          lng,
+          shareUrl: liveShareUrl,
+          contacts: trustedContacts.map((c) => ({ name: c.name, phone: c.phone })),
+        }),
+      });
+      const sosData = (await sosRes.json()) as {
+        smsDispatched?: boolean;
+        gatewayConfigured?: boolean;
+        message?: string;
+      };
+
+      const alertBody = `EMERGENCY SOS (Cauvery Delta Mobility): Ride ${activeRide.id}. Live link: ${liveShareUrl} (GPS ${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+      const primaryPhone = trustedContacts[0]?.phone?.replace(/\s+/g, '') || '';
+      setSosFallbackLinks({
+        smsHref: `sms:${primaryPhone}?body=${encodeURIComponent(alertBody)}`,
+        waHref: `https://wa.me/${primaryPhone.replace(/^\+/, '')}?text=${encodeURIComponent(alertBody)}`,
+      });
+
       setStatusMessage(
-        `SOS Alert logged with Safety Ops (${lat.toFixed(4)}, ${lng.toFixed(4)}). Dial 112 immediately in physical danger.`
+        sosData.smsDispatched
+          ? `SOS logged & SMS dispatched to ${trustedContacts.length} trusted contact(s).`
+          : sosData.message ||
+              `SOS Alert logged with Safety Ops (${lat.toFixed(4)}, ${lng.toFixed(4)}). Dial 112 immediately in physical danger.`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to submit SOS alert.');
@@ -381,7 +802,7 @@ export function CustomerPortal({
         </button>
       </section>
 
-      {/* Main Split Workspace: Booking / Active Trip Controls (Left) + Live Map (Right) */}
+      {/* Main Split Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 space-y-5">
           {/* Active Ride Card */}
@@ -403,7 +824,9 @@ export function CustomerPortal({
                   </h2>
                 </div>
                 <div className="text-right tabular-nums">
-                  <span className="text-xs text-slate-500 block">Est. Fare</span>
+                  <span className="text-xs text-slate-500 block">
+                    Est. Fare ({activeRide.paymentMethod || 'CASH'})
+                  </span>
                   <span className="text-lg font-bold text-slate-900">
                     ₹{activeRide.estimatedFareInr}
                   </span>
@@ -432,9 +855,48 @@ export function CustomerPortal({
                   </p>
                 </div>
               ) : (
-                <p className="text-xs text-slate-600">
-                  Broadcasting to online verified {activeRide.vehicleType === 'SCOOTY' ? 'Scooty' : 'Gear Bike'} Captains in the Cauvery Delta...
-                </p>
+                <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-2">
+                  <p className="text-slate-700 font-medium">
+                    {matchTelemetry ||
+                      `Broadcasting to online verified ${activeRide.vehicleType === 'SCOOTY' ? 'Scooty' : 'Gear Bike'} Captains in the Cauvery Delta...`}
+                  </p>
+                  {activeRide.status === 'SEARCHING_DRIVER' && eligibleRemainingForActiveRide === 0 && uid && (
+                    <button
+                      type="button"
+                      onClick={() => void markNoDriverAvailable(activeRide.id, uid)}
+                      className="text-xs font-semibold text-amber-800 underline cursor-pointer"
+                    >
+                      Mark No Captain Available
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {activeRide.paymentMethod === 'UPI' && activeRide.paymentStatus !== 'PAYMENT_COMPLETED' && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-teal-700" />
+                      Razorpay UPI Checkout
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {gatewayConfig?.gatewayReady ? 'Gateway Ready' : 'Credentials Pending'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleInitiateUpiOrder(
+                        activeRide.finalFareInr ?? activeRide.estimatedFareInr,
+                        activeRide.id,
+                        activeRide.id
+                      )
+                    }
+                    className="px-3 py-1.5 rounded bg-slate-900 text-white font-semibold cursor-pointer"
+                  >
+                    Create UPI Order (₹{activeRide.finalFareInr ?? activeRide.estimatedFareInr})
+                  </button>
+                </div>
               )}
 
               {activeOtp && !activeRide.otpVerified && (
@@ -453,7 +915,6 @@ export function CustomerPortal({
                 </div>
               )}
 
-              {/* Route Deviation Warning */}
               {deviationStatus?.deviated && (
                 <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-xs text-amber-950 space-y-2">
                   <p className="font-bold flex items-center gap-1.5">
@@ -503,6 +964,38 @@ export function CustomerPortal({
                   </button>
                 )}
               </div>
+
+              {sosFallbackLinks && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs space-y-2">
+                  <p className="font-bold text-red-900">Instant Emergency Contact Dispatch:</p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href="tel:112"
+                      className="px-2.5 py-1 rounded bg-red-700 text-white font-bold"
+                    >
+                      Call 112
+                    </a>
+                    {sosFallbackLinks.smsHref && (
+                      <a
+                        href={sosFallbackLinks.smsHref}
+                        className="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold"
+                      >
+                        Send SMS
+                      </a>
+                    )}
+                    {sosFallbackLinks.waHref && (
+                      <a
+                        href={sosFallbackLinks.waHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded bg-teal-700 text-white font-semibold"
+                      >
+                        Share via WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {shareUrl && (
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs">
@@ -613,6 +1106,101 @@ export function CustomerPortal({
                 </div>
               )}
 
+              {/* Phase 1: Saved Locations Bar (Home, Work, Favourite) */}
+              {uid && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
+                      <Bookmark className="w-3.5 h-3.5 text-teal-700" />
+                      Saved Locations ({savedLocations.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={saveTitle}
+                        onChange={(e) => setSaveTitle(e.target.value as 'HOME' | 'WORK' | 'FAVOURITE')}
+                        aria-label="Saved location tag"
+                        className="px-1.5 py-1 border border-slate-300 rounded bg-white text-[11px]"
+                      >
+                        <option value="HOME">Home</option>
+                        <option value="WORK">Work</option>
+                        <option value="FAVOURITE">Favourite</option>
+                      </select>
+                      {pickup && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveLocation('pickup')}
+                          className="px-2 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Save Pickup
+                        </button>
+                      )}
+                      {dropoff && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveLocation('dropoff')}
+                          className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Save Drop
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {savedLocations.length > 0 && (
+                    <div className="space-y-1.5">
+                      {savedLocations.map((loc) => (
+                        <div
+                          key={loc.id}
+                          className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-teal-800 mr-1.5">[{loc.title}]</span>
+                            <span className="text-slate-700 truncate">{loc.label}</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPickup({
+                                  lat: loc.lat,
+                                  lng: loc.lng,
+                                  label: loc.label,
+                                  source: 'SAVED_LOCATION',
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 font-semibold text-[11px] cursor-pointer"
+                            >
+                              Pickup
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDropoff({
+                                  lat: loc.lat,
+                                  lng: loc.lng,
+                                  label: loc.label,
+                                  source: 'SAVED_LOCATION',
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold text-[11px] cursor-pointer"
+                            >
+                              Drop
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteSavedLocation(uid, loc.id)}
+                              aria-label="Delete saved location"
+                              className="text-slate-400 hover:text-red-600 p-0.5 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Pickup & Dropoff Inputs */}
               <DeltaPlaceInput
                 label={language === 'ta' ? 'ஏறும் இடம் (Pickup)' : 'Pickup Street / Landmark'}
@@ -641,6 +1229,94 @@ export function CustomerPortal({
                 isPickingOnMap={pinMode === 'dropoff'}
                 onPickOnMap={() => setPinMode(pinMode === 'dropoff' ? 'none' : 'dropoff')}
               />
+
+              {/* Phase 2: Ride Now vs Schedule Ride Selector */}
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
+                    <CalendarClock className="w-3.5 h-3.5 text-teal-700" />
+                    Pickup Timing
+                  </span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('NOW')}
+                      className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                        bookingMode === 'NOW' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Ride Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('SCHEDULED')}
+                      className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                        bookingMode === 'SCHEDULED' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      Schedule Later
+                    </button>
+                  </div>
+                </div>
+                {bookingMode === 'SCHEDULED' && (
+                  <input
+                    type="datetime-local"
+                    value={scheduledAtInput}
+                    onChange={(e) => setScheduledAtInput(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-xs"
+                  />
+                )}
+              </div>
+
+              {/* Phase 4 & 5: Payment Method & Promo Coupon */}
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  {(['CASH', 'UPI', 'WALLET'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentMethod(m)}
+                      className={`py-2 px-2 rounded-lg border font-semibold cursor-pointer ${
+                        paymentMethod === m
+                          ? 'border-teal-700 bg-teal-50 text-teal-900'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      {m === 'CASH'
+                        ? 'Cash (Active)'
+                        : m === 'UPI'
+                          ? gatewayConfig?.gatewayReady
+                            ? 'UPI (Razorpay)'
+                            : 'UPI (Not Configured)'
+                          : 'Wallet'}
+                    </button>
+                  ))}
+                </div>
+                {gatewayConfig && !gatewayConfig.gatewayReady && (
+                  <p className="text-[11px] text-slate-500">
+                    Cash payments are active. Razorpay UPI &amp; Wallet top-ups are disabled until RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET are configured.
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value)}
+                      placeholder="Promo code (DELTA50, SAFETYPLUS, FIRSTRIDE)"
+                      className="w-full pl-8 pr-2.5 py-2 border border-slate-300 rounded-lg text-xs uppercase"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyCoupon()}
+                    className="px-3 py-2 rounded-lg border border-slate-300 font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
 
               {/* Real Road Route & Fare Breakdown */}
               {route && route.source === 'UNAVAILABLE' && (
@@ -671,6 +1347,12 @@ export function CustomerPortal({
                     </span>
                     <span>Taxes ({activeFareConfig.taxPercent}%)</span>
                     <span className="text-right">₹{fareBreakdown.taxInr.toFixed(2)}</span>
+                    {fareBreakdown.discountInr > 0 && (
+                      <>
+                        <span className="text-teal-800 font-semibold">Promo ({appliedCoupon?.code})</span>
+                        <span className="text-right text-teal-800 font-semibold">-₹{fareBreakdown.discountInr.toFixed(2)}</span>
+                      </>
+                    )}
                   </div>
                   <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900 tabular-nums">
                     <span>Total Estimated Fare</span>
@@ -679,7 +1361,6 @@ export function CustomerPortal({
                 </div>
               )}
 
-              {/* Honest Live Availability Readout */}
               <div className="text-xs text-slate-600 flex items-center justify-between border-t border-slate-100 pt-3">
                 <span>
                   Online {serviceType === 'WOMEN_SAFETY_PLUS' ? 'verified women ' : ''}
@@ -704,10 +1385,116 @@ export function CustomerPortal({
                   ? 'Confirming Booking...'
                   : !uid
                     ? 'Sign In with Google to Book Two-Wheeler'
-                    : isWomenPlus
-                      ? 'Book Women Safety Plus Ride'
-                      : `Book ${vehicleType === 'SCOOTY' ? 'Scooty' : 'Gear Bike'} Ride`}
+                    : bookingMode === 'SCHEDULED'
+                      ? `Schedule ${vehicleType === 'SCOOTY' ? 'Scooty' : 'Gear Bike'} Ride`
+                      : isWomenPlus
+                        ? 'Book Women Safety Plus Ride'
+                        : `Book ${vehicleType === 'SCOOTY' ? 'Scooty' : 'Gear Bike'} Ride`}
               </button>
+            </div>
+          )}
+
+          {/* Scheduled Rides Queue */}
+          {scheduledRides.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+              <p className="font-bold text-slate-900 flex items-center gap-1.5">
+                <CalendarClock className="w-4 h-4 text-teal-700" />
+                Upcoming Scheduled Rides ({scheduledRides.length})
+              </p>
+              {scheduledRides.map((sr) => (
+                <div key={sr.id} className="border border-slate-200 rounded-lg p-2.5 space-y-1.5">
+                  <p className="font-semibold text-slate-900">
+                    {sr.pickupLabel} → {sr.dropoffLabel}
+                  </p>
+                  <p className="text-slate-600">
+                    Pickup: {sr.scheduledTime ? new Date(sr.scheduledTime).toLocaleString() : 'Scheduled'} · ₹{sr.estimatedFareInr}
+                  </p>
+                  <div className="flex gap-2">
+                    {uid && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void activateScheduledRide(sr.id, uid);
+                            void removeServerScheduledJob(sr.id);
+                          }}
+                          className="px-2.5 py-1 rounded bg-teal-700 text-white font-semibold cursor-pointer"
+                        >
+                          Dispatch Now
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void cancelRideByCustomer(sr, uid);
+                            void removeServerScheduledJob(sr.id);
+                          }}
+                          className="px-2.5 py-1 rounded border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Phase 5: Wallet & Payment Gateway Panel */}
+          {uid && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-teal-700" />
+                  Delta Wallet: ₹{userProfile?.walletBalanceInr ?? 0}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowWalletPanel(!showWalletPanel)}
+                  className="text-teal-700 font-semibold hover:underline cursor-pointer"
+                >
+                  {showWalletPanel ? 'Hide Ledger' : 'Manage / Top Up'}
+                </button>
+              </div>
+              {showWalletPanel && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={10}
+                      max={20000}
+                      value={walletTopUpAmount}
+                      onChange={(e) => setWalletTopUpAmount(Number(e.target.value))}
+                      className="w-24 px-2 py-1.5 border border-slate-300 rounded font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={!gatewayConfig?.gatewayReady}
+                      onClick={() =>
+                        void handleInitiateUpiOrder(walletTopUpAmount, `wallet_${uid.slice(0, 8)}`)
+                      }
+                      className="px-3 py-1.5 rounded bg-slate-900 text-white font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {gatewayConfig?.gatewayReady ? 'Top Up via Razorpay UPI' : 'UPI Not Configured'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Gateway status: {gatewayConfig?.gatewayReady ? 'Razorpay Configured' : 'NOT_CONFIGURED (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET optional)'}. Cash payments remain active.
+                  </p>
+                  {walletLedger.length > 0 && (
+                    <div className="divide-y divide-slate-100 max-h-32 overflow-y-auto">
+                      {walletLedger.slice(0, 5).map((entry) => (
+                        <div key={entry.id} className="py-1.5 flex justify-between">
+                          <span className="text-slate-700 truncate">{entry.description}</span>
+                          <span className="font-mono font-bold">
+                            {entry.type === 'DEBIT' ? '-' : '+'}₹{entry.amountInr}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -752,7 +1539,8 @@ export function CustomerPortal({
                     unratedCompletedRide.id,
                     ratingVal,
                     feedbackText,
-                    'PAYMENT_COMPLETED'
+                    'PAYMENT_COMPLETED',
+                    unratedCompletedRide.driverId
                   )
                 }
                 className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
@@ -780,7 +1568,7 @@ export function CustomerPortal({
             pickup={pickup}
             dropoff={dropoff}
             gpsPoint={gps.lat !== null && gps.lng !== null ? { lat: gps.lat, lng: gps.lng } : null}
-            onlineDrivers={matchingOnlineDrivers}
+            onlineDrivers={mapDriversToDisplay}
             serviceType={serviceType}
             pinMode={pinMode}
             onMapPinSelected={(mode, pt) => {
@@ -803,7 +1591,7 @@ export function CustomerPortal({
                 onClick={() => setShowSupportForm(!showSupportForm)}
                 className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
               >
-                {showSupportForm ? 'Hide Support Form' : 'Raise Support Ticket'}
+                {showSupportForm ? 'Hide Support Form' : 'Raise Support / Lost & Found'}
               </button>
             </div>
 
@@ -812,19 +1600,31 @@ export function CustomerPortal({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <select
                     value={ticketCategory}
-                    onChange={(e) => setTicketCategory(e.target.value as 'SAFETY' | 'FARE' | 'GPS_MAP' | 'GENERAL')}
+                    onChange={(e) =>
+                      setTicketCategory(
+                        e.target.value as
+                          | 'SAFETY'
+                          | 'FARE'
+                          | 'GPS_MAP'
+                          | 'ACCOUNT'
+                          | 'LOST_AND_FOUND'
+                          | 'GENERAL'
+                      )
+                    }
                     className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
                   >
                     <option value="GENERAL">General</option>
+                    <option value="LOST_AND_FOUND">Lost &amp; Found</option>
                     <option value="SAFETY">Women Safety</option>
                     <option value="FARE">Fare Inquiry</option>
                     <option value="GPS_MAP">GPS / Street Missing</option>
+                    <option value="ACCOUNT">Account</option>
                   </select>
                   <input
                     type="text"
                     value={ticketSubject}
                     onChange={(e) => setTicketSubject(e.target.value)}
-                    placeholder="Subject"
+                    placeholder="Subject (e.g. Left bag on Scooty)"
                     className="sm:col-span-2 text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
                   />
                 </div>
@@ -832,7 +1632,7 @@ export function CustomerPortal({
                   rows={2}
                   value={ticketMessage}
                   onChange={(e) => setTicketMessage(e.target.value)}
-                  placeholder="Describe your issue or missing village street..."
+                  placeholder="Describe your issue, lost item, or missing village street..."
                   className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
                 />
                 <button
@@ -871,12 +1671,23 @@ export function CustomerPortal({
             )}
 
             {myTickets.length > 0 && (
-              <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                <p className="text-xs font-bold text-slate-700">Open Support Tickets ({myTickets.length})</p>
-                {myTickets.slice(0, 3).map((t) => (
-                  <p key={t.id} className="text-xs text-slate-600">
-                    [{t.category}] {t.subject} — <span className="font-semibold">{t.status}</span>
-                  </p>
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <p className="text-xs font-bold text-slate-700">Support &amp; Lost &amp; Found Tickets ({myTickets.length})</p>
+                {myTickets.slice(0, 5).map((t) => (
+                  <div key={t.id} className="text-xs bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">
+                        [{t.category}] {t.subject}
+                      </span>
+                      <span className="font-bold text-teal-800">{t.status}</span>
+                    </div>
+                    <p className="text-slate-600">{t.message}</p>
+                    {t.adminReply && (
+                      <p className="text-teal-900 bg-teal-50 border border-teal-200 rounded px-2 py-1">
+                        <span className="font-bold">Admin Reply:</span> {t.adminReply}
+                      </p>
+                    )}
+                  </div>
                 ))}
               </div>
             )}

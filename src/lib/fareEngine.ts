@@ -81,6 +81,7 @@ export function calculateFareBreakdown(
     timeChargeInr,
     platformChargeInr,
     taxInr,
+    discountInr: 0,
     totalInr,
     minimumApplied,
   };

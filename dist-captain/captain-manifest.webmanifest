@@ -1,0 +1,16 @@
+{
+  "name": "Cauvery Delta Captain",
+  "short_name": "Delta Captain",
+  "description": "Two-wheeler Captain dispatch, pickup OTP verification, navigation, and earnings across the Core Cauvery Delta.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./assets/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "appId": "in.cauverydelta.captain",
+  "appName": "Cauvery Delta Captain",
+  "webDir": "dist-captain",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true,
+    "allowNavigation": [
+      "ais-dev-vn3scwxm7potltluqhlzun-403695993232.asia-east1.run.app",
+      "ais-pre-vn3scwxm7potltluqhlzun-403695993232.asia-east1.run.app",
+      "*.run.app",
+      "*.firebaseapp.com",
+      "*.googleapis.com"
+    ]
+  },
+  "plugins": {
+    "Geolocation": {
+      "permissions": ["location"]
+    }
+  }
+}

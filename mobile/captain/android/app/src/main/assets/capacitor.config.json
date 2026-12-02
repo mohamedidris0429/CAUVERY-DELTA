@@ -1,0 +1,10 @@
+{
+  "appId": "in.cauverydelta.captain",
+  "appName": "Cauvery Delta Captain",
+  "webDir": "public",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cauvery Delta Rider</string>
+    <string name="title_activity_main">Cauvery Delta Rider</string>
+    <string name="package_name">in.cauverydelta.rider</string>
+    <string name="custom_url_scheme">in.cauverydelta.rider</string>
+</resources>

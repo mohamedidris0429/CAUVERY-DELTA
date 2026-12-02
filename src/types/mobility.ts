@@ -25,7 +25,7 @@ export interface LatLngPoint {
   lng: number;
   label?: string;
   tamilLabel?: string;
-  source?: 'GPS' | 'DELTA_DB' | 'GOOGLE_PLACES' | 'MAP_PIN';
+  source?: 'GPS' | 'DELTA_DB' | 'GOOGLE_PLACES' | 'MAP_PIN' | 'SAVED_LOCATION';
 }
 
 export interface CauveryLocation {
@@ -45,12 +45,52 @@ export interface CauveryLocation {
   source: string;
 }
 
+export interface SavedLocation {
+  id: string;
+  userId: string;
+  title: 'HOME' | 'WORK' | 'FAVOURITE';
+  label: string;
+  lat: number;
+  lng: number;
+  createdAt?: unknown;
+}
+
+export interface WalletLedgerEntry {
+  id: string;
+  userId: string;
+  amountInr: number;
+  type: 'CREDIT' | 'DEBIT' | 'REFUND' | 'PROMO_BONUS';
+  description: string;
+  referenceId?: string;
+  createdAt?: unknown;
+}
+
+export interface Coupon {
+  code: string;
+  discountPercent: number;
+  maxDiscountInr: number;
+  minRideFareInr: number;
+  active: boolean;
+  expiryDate?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  type: 'RIDE' | 'PAYMENT' | 'SAFETY' | 'PROMO' | 'SYSTEM';
+  read: boolean;
+  createdAt?: unknown;
+}
+
 export interface UserProfile {
   uid: string;
   displayName: string;
   role: UserRole;
   preferredLanguage: 'en' | 'ta';
   preferredDistrict?: CauveryDistrict;
+  walletBalanceInr?: number;
   accountStatus: 'ACTIVE' | 'SUSPENDED';
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -82,6 +122,10 @@ export interface DriverProfile {
   isOnline: boolean;
   totalTrips: number;
   ratingAvg: number;
+  ratingCount?: number;
+  lastRatedRideId?: string;
+  licenseExpiryDate?: string;
+  rcExpiryDate?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -118,13 +162,38 @@ export interface RideRecord {
   encodedPolyline?: string;
   estimatedFareInr: number;
   finalFareInr?: number;
+  paymentMethod?: 'CASH' | 'UPI' | 'WALLET';
   paymentStatus: PaymentStatus;
+  upiOrderId?: string;
+  upiPaymentId?: string;
   otpVerified: boolean;
   submittedOtp?: string;
   shareToken?: string;
   rating?: number;
   feedback?: string;
+  customerRating?: number;
+  customerFeedback?: string;
+  offeredDriverId?: string | null;
+  offerExpiresAtMs?: number;
+  rejectedDriverIds?: string[];
+  scheduledTime?: string;
+  couponCode?: string;
+  discountInr?: number;
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PlatformConfig {
+  id: string;
+  commissionPercent: number;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export interface FcmTokenRecord {
+  userId: string;
+  token: string;
+  platform: 'web';
   updatedAt?: unknown;
 }
 
@@ -148,6 +217,7 @@ export interface FareBreakdown {
   timeChargeInr: number;
   platformChargeInr: number;
   taxInr: number;
+  discountInr: number;
   totalInr: number;
   minimumApplied: boolean;
 }
@@ -170,7 +240,7 @@ export interface SafetyIncident {
   id: string;
   rideId: string;
   reporterUid: string;
-  incidentType: 'ROUTE_DEVIATION' | 'SOS_ALERT' | 'SAFETY_COMPLAINT' | 'VERIFICATION_AUDIT';
+  incidentType: 'ROUTE_DEVIATION' | 'SOS_ALERT' | 'SAFETY_COMPLAINT' | 'VERIFICATION_AUDIT' | 'UNEXPECTED_STOP';
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   description: string;
   lat?: number;
@@ -203,9 +273,10 @@ export interface SupportTicket {
   id: string;
   userId: string;
   rideId?: string | null;
-  category: 'SAFETY' | 'FARE' | 'GPS_MAP' | 'ACCOUNT' | 'GENERAL';
+  category: 'SAFETY' | 'FARE' | 'GPS_MAP' | 'ACCOUNT' | 'LOST_AND_FOUND' | 'GENERAL';
   subject: string;
   message: string;
+  adminReply?: string;
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
   createdAt?: unknown;
   updatedAt?: unknown;

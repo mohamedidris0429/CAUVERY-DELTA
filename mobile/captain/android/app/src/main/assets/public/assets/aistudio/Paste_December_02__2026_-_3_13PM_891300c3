@@ -1,0 +1,1782 @@
+
+
+Pasted text(6).txt
+Document
+
+cauvery_delta_locations.sql
+Code
+analys everything and give me the complete prompt like proffesnal prompt engineer
+நீங்கள் கொடுத்த இரண்டு files-ஐயும் முழுமையாக ஆய்வு செய்தேன்:
+
+Main Project Requirements: Cauvery Delta Rapido-style Ride-Hailing System.
+
+Database SQL: cauvery_delta_locations.sql – Supabase PostgreSQL + PostGIS location database.
+
+உங்களுடைய project ஒரு சாதாரண Rapido clone கிடையாது. இது Core Cauvery Delta Region-க்கான location-aware, real-time ride-hailing platform.
+
+நான் இரண்டு documents-லுள்ள requirements-ஐ ஒன்றாக இணைத்து, முரண்பாடுகளைச் சரிசெய்து, professional software architect / senior full-stack developer பயன்படுத்தக்கூடிய Master Prompt ஆக மாற்றியிருக்கிறேன்.
+
+முக்கியமாகச் சரிசெய்த விஷயங்கள்
+Bike / Auto / Car என்ற பழைய options நீக்கப்பட்டு Gear Bike மற்றும் Scooty மட்டும்.
+
+Men's Rides மற்றும் Women's Rides தனித்தனி services.
+
+Women Safety Plus-ல் verified women drivers மட்டுமே.
+
+Tamil + English location search.
+
+Street-level mapping, GPS, real road routing.
+
+Supabase + PostGIS + Realtime.
+
+Customer, Captain, Admin dashboards.
+
+Real driver matching, ride lifecycle, fare calculation.
+
+SOS, emergency contacts, live trip sharing.
+
+உங்கள் existing application மற்றும் SQL database-ஐ பாதுகாத்து upgrade செய்வது.
+
+Fake GPS, fake drivers, fake bookings போன்றவற்றைத் தடை செய்வது.
+
+ஒரு முக்கியமான database குறைபாடும் கண்டறியப்பட்டது: தற்போதைய SQL file-ல் 4 districts, sample taluks, 9 sample settlements மற்றும் 5 illustrative streets உள்ளன. இது முழுமையான Cauvery Delta street database அல்ல. மேலும், தற்போதைய street geometry ஒரு Point மட்டுமே; உண்மையான road routing-க்கு road-line geometry மற்றும் road-network data தேவை. இந்த வேறுபாட்டையும் Master Prompt-ல் சேர்த்துள்ளேன்.
+
+Complete Professional Master Prompt
+MASTER PROMPT – READY TO USE Full-stack + GIS + AI Coding Agent
+
+இந்த prompt-ஐ ChatGPT Work, Cursor, Claude Code, Replit Agent அல்லது coding agent-ல் உங்கள் existing project files மற்றும் SQL file-ஐ attach செய்து பயன்படுத்தலாம்.
+
+MASTER DEVELOPMENT PROMPT
+CAUVERY DELTA MOBILITY – A REAL-TIME RAPIDO-STYLE RIDE-HAILING PLATFORM
+1. YOUR ROLE
+Act as a Principal Software Architect, Senior Full-Stack Developer, GIS Engineer, Geospatial Database Architect, Supabase Specialist, Real-Time Systems Engineer, UI/UX Designer, Security Engineer, and QA Automation Engineer.
+
+You are responsible for transforming my existing application into a production-oriented, fully functional, location-aware ride-hailing platform specifically designed for the Core Cauvery Delta Region of Tamil Nadu, India.
+
+Think and work like a professional software engineering team building a real startup product.
+
+Do not create a simple frontend demonstration, static prototype, or visual-only application.
+
+Build actual working functionality with a properly integrated frontend, backend, database, GPS, mapping, routing, driver matching, ride booking, live tracking, and administrative controls.
+
+2. PROJECT VISION
+Project Name: CAUVERY DELTA MOBILITY
+
+Project Type: Location-Based Ride-Hailing Platform
+
+Target Region: Core Cauvery Delta, Tamil Nadu, India.
+
+Primary Objective:
+
+Create a reliable, affordable, location-aware two-wheeler ride-booking platform that connects customers with eligible nearby drivers.
+
+The application must support:
+
+Men's Rides.
+
+Women's Rides – WOMEN SAFETY PLUS.
+
+Gear Bike.
+
+Scooty.
+
+Real-time GPS.
+
+Street-level location search.
+
+Accurate road-network routing.
+
+Driver matching.
+
+Live ride tracking.
+
+Secure payments and ride management.
+
+Admin management.
+
+Women's safety features.
+
+The application must be scalable and maintainable.
+
+3. FIRST TASK: INSPECT THE EXISTING APPLICATION
+IMPORTANT: Before changing any code, thoroughly inspect my existing project.
+
+Inspect:
+
+Complete project folder structure.
+
+Frontend framework and components.
+
+Backend architecture.
+
+Existing routes and navigation.
+
+Authentication.
+
+Existing database configuration.
+
+Supabase connection.
+
+Existing SQL files and migrations.
+
+Existing map implementation.
+
+Existing APIs.
+
+Environment variables.
+
+Existing UI design.
+
+Deployment configuration.
+
+Existing functionality.
+
+Use my uploaded files as project references:
+
+FILE 1: Pasted text(6).txt
+Contains the complete project requirements and functional specifications.
+
+FILE 2: cauvery_delta_locations.sql
+Contains the initial Cauvery Delta location database schema and sample seed data.
+
+IMPORTANT RULES:
+
+Preserve existing working features.
+
+Do not unnecessarily replace the entire application.
+
+Do not delete existing data.
+
+Do not overwrite existing database tables without inspecting them.
+
+Do not duplicate existing functionality.
+
+Reuse existing components wherever appropriate.
+
+Identify missing functionality before implementing it.
+
+Create a backup or migration plan before making destructive changes.
+
+First provide a short technical assessment, then implement the upgrades.
+
+Do not stop at planning. Continue with implementation.
+
+4. GEOGRAPHICAL COVERAGE
+The platform must focus on the Core Cauvery Delta Region.
+
+Initial administrative coverage:
+
+Thanjavur District.
+
+Tiruvarur District.
+
+Nagapattinam District.
+
+Mayiladuthurai District.
+
+Support future expansion through configurable administrative boundaries.
+
+Location hierarchy:
+
+District
+→ Taluk
+→ Block
+→ Town / Municipality
+→ Village / Panchayat
+→ Locality
+→ Street
+→ Cross Street
+→ Landmark
+→ PIN Code.
+
+Support:
+
+Main roads.
+
+Village roads.
+
+Internal roads.
+
+Narrow streets.
+
+Connecting roads.
+
+Street names.
+
+Cross streets.
+
+Junctions.
+
+Bus stops.
+
+Railway stations.
+
+Hospitals.
+
+Schools and colleges.
+
+Markets.
+
+Temples.
+
+Public landmarks.
+
+Postal PIN codes.
+
+Support Tamil and English names wherever verified data is available.
+
+Never invent street names, coordinates, PIN codes, or landmarks.
+
+5. GEOGRAPHIC DATABASE AND MAP ARCHITECTURE
+Use the following technologies where appropriate:
+
+OpenStreetMap for road and place data.
+
+Official government datasets for administrative boundaries.
+
+PostgreSQL.
+
+PostGIS.
+
+MapLibre GL JS or Leaflet.
+
+OSRM, Valhalla, or GraphHopper for road routing.
+
+Reliable geocoding and reverse-geocoding services.
+
+Map requirements:
+
+Display mapped streets at street-level zoom.
+
+Display village roads and internal roads where mapped.
+
+Display street names.
+
+Show nearby landmarks.
+
+Support Tamil and English location searches.
+
+Display current GPS position.
+
+Allow pickup selection.
+
+Allow destination selection.
+
+Allow manual marker adjustment.
+
+Calculate real road-network routes.
+
+Display route distance.
+
+Display estimated travel time.
+
+Display alternative routes when available.
+
+Handle missing or disconnected road data.
+
+Show clear errors when routing is unavailable.
+
+Do not use straight-line distance as the actual road distance.
+
+Use actual road geometry and routing-network data.
+
+IMPORTANT DATABASE IMPROVEMENT:
+
+Inspect the supplied cauvery_delta_locations.sql before extending it.
+
+The existing file includes:
+
+Districts.
+
+Taluks.
+
+Settlements.
+
+Streets.
+
+Geographic point fields.
+
+Spatial indexes.
+
+Basic RLS.
+
+Sample seed data.
+
+A full-address view.
+
+However, the sample street data is illustrative, not exhaustive.
+
+Extend the schema to support:
+
+Blocks.
+
+Panchayats.
+
+Localities.
+
+Cross streets.
+
+Landmarks.
+
+Postal codes.
+
+Road segments.
+
+Road geometry.
+
+Road classifications.
+
+Junctions.
+
+Mapping source metadata.
+
+Tamil and English names.
+
+Data import history.
+
+Geographic coverage reports.
+
+For road routing, use appropriate LINESTRING or MULTILINESTRING geometries and a routing graph.
+
+Do not treat a street's representative GPS point as its complete road geometry.
+
+Create repeatable OpenStreetMap import scripts.
+
+Preserve source IDs, licensing, attribution, timestamps, and import metadata.
+
+Create an actual coverage report.
+
+Never claim complete geographic coverage without verification.
+
+6. GPS AND LOCATION SERVICES
+Implement real device GPS.
+
+Use the browser Geolocation API over HTTPS for web applications.
+
+Features:
+
+Request location permission.
+
+Read actual device coordinates.
+
+Display current location.
+
+Update position when the device moves.
+
+Display GPS accuracy in metres.
+
+Display latitude and longitude.
+
+Display nearest identifiable locality and street.
+
+Handle GPS disabled.
+
+Handle permission denied.
+
+Handle unavailable GPS.
+
+Handle weak signals.
+
+Provide manual location selection.
+
+Recover gracefully from network interruptions.
+
+Optimise GPS updates for battery efficiency.
+
+Never use hardcoded coordinates as real user locations.
+
+Never display simulated GPS as actual GPS.
+
+If location accuracy is poor, clearly communicate that limitation.
+
+7. CUSTOMER APPLICATION
+Build a complete customer-facing application.
+
+Customer features:
+
+Registration.
+
+Login.
+
+Secure authentication.
+
+Profile management.
+
+Current location.
+
+Location search.
+
+Pickup selection.
+
+Destination selection.
+
+Map-based location selection.
+
+Service selection.
+
+Vehicle selection.
+
+Route calculation.
+
+Fare estimation.
+
+Ride booking.
+
+Driver matching.
+
+Driver details.
+
+Vehicle details.
+
+Live tracking.
+
+Ride status.
+
+Ride cancellation.
+
+Payment status.
+
+Ride history.
+
+Ratings.
+
+Feedback.
+
+Customer support.
+
+Notifications.
+
+The booking flow must be connected to the backend.
+
+No fake booking confirmation.
+
+8. STRICT MEN'S AND WOMEN'S RIDE STRUCTURE
+This is a critical business requirement.
+
+Create exactly TWO main ride-service sections.
+
+A. MEN'S RIDES
+Display:
+
+MEN'S RIDES
+
+Available vehicle options:
+
+GEAR BIKE
+
+SCOOTY
+
+Men customers must be able to choose either vehicle.
+
+Match them with eligible, verified drivers registered for the selected vehicle category.
+
+B. WOMEN'S RIDES
+Display:
+
+WOMEN'S RIDES – WOMEN SAFETY PLUS
+
+Available vehicle options:
+
+GEAR BIKE
+
+SCOOTY
+
+Women customers can select either vehicle under Women Safety Plus.
+
+Only eligible, verified women drivers may receive these bookings.
+
+STRICT RULES:
+
+Never assign a male driver to Women Safety Plus.
+
+Never silently change the selected service.
+
+Never automatically substitute a different vehicle.
+
+Never show unverified drivers as eligible.
+
+If no eligible women driver is available, display a clear message.
+
+Allow the customer to cancel or explicitly choose another service.
+
+Gender verification must use an appropriate, consent-based and securely administered verification process.
+
+Never infer gender from a name, photograph, voice, or AI classification.
+
+Do not expose sensitive identity documents.
+
+The service-category and eligibility rules must be enforced on the backend, not just in the frontend.
+
+9. VEHICLE MANAGEMENT
+Only TWO vehicle categories are allowed throughout the application.
+
+GEAR BIKE
+Manual-geared motorcycle.
+
+Separate vehicle registration.
+
+Separate driver availability.
+
+Separate fare settings.
+
+Separate booking filter.
+
+SCOOTY
+Automatic scooter.
+
+Separate vehicle registration.
+
+Separate driver availability.
+
+Separate fare settings.
+
+Separate booking filter.
+
+Completely remove:
+
+Car.
+
+Sedan.
+
+SUV.
+
+Auto.
+
+Other vehicle categories.
+
+Enforce these restrictions in:
+
+Customer UI.
+
+Driver registration.
+
+Database.
+
+APIs.
+
+Admin dashboard.
+
+Fare configuration.
+
+Driver matching.
+
+Reports.
+
+Search filters.
+
+Add database constraints to prevent invalid vehicle categories.
+
+10. WOMEN SAFETY PLUS
+Implement Women Safety Plus as a real safety-focused service.
+
+Required features:
+
+Verified women-driver matching.
+
+Live GPS tracking.
+
+Emergency SOS.
+
+Trusted emergency contacts.
+
+Live trip sharing.
+
+Ride OTP verification.
+
+Driver and vehicle information.
+
+Ride-start notification.
+
+Ride-completion notification.
+
+Route deviation detection.
+
+Safety complaint reporting.
+
+Customer support.
+
+Emergency escalation workflow.
+
+Safety incident records.
+
+Ride history.
+
+Emergency SOS
+When the customer presses SOS:
+
+Create an emergency alert in the backend.
+
+Record the ride ID.
+
+Record the current GPS coordinates and timestamp.
+
+Notify configured trusted contacts through an implemented notification provider.
+
+Notify authorised administrators or safety personnel.
+
+Display the actual alert-delivery status.
+
+Preserve an auditable incident record.
+
+Do not claim that emergency services have been contacted unless a genuine integration confirms successful delivery.
+
+Do not invent emergency phone numbers.
+
+Trusted Contacts
+Allow customers to:
+
+Add contacts.
+
+Verify contact details.
+
+Edit contacts.
+
+Remove contacts.
+
+Enable or disable trip sharing.
+
+OTP Verification
+The driver must verify the ride OTP before starting a trip.
+
+Invalid OTP must prevent ride initiation.
+
+Route Deviation
+Compare the driver's live location with the planned route.
+
+Generate an alert when a configurable deviation threshold is exceeded.
+
+Handle GPS inaccuracies to avoid unnecessary false alarms.
+
+11. DRIVER / CAPTAIN APPLICATION
+Create a separate driver dashboard.
+
+Features:
+
+Driver registration.
+
+Secure login.
+
+Profile management.
+
+Vehicle registration.
+
+Vehicle type selection.
+
+Document submission.
+
+Verification status.
+
+Online/offline toggle.
+
+Live GPS location.
+
+Incoming ride requests.
+
+Accept ride.
+
+Reject ride.
+
+Request timeout.
+
+Pickup navigation.
+
+Customer information relevant to the trip.
+
+OTP verification.
+
+Start ride.
+
+Complete ride.
+
+Earnings summary.
+
+Ride history.
+
+Ratings.
+
+Notifications.
+
+Only verified and approved drivers can receive ride requests.
+
+A driver must only receive requests matching their registered vehicle type and authorised service eligibility.
+
+Women Safety Plus eligibility must be separately verified and approved.
+
+12. REAL-TIME DRIVER MATCHING
+Implement a genuine backend-driven dispatch system.
+
+When a customer requests a ride:
+
+Validate customer authentication.
+
+Validate pickup coordinates.
+
+Validate destination coordinates.
+
+Validate the selected service.
+
+Validate the selected vehicle.
+
+Calculate a road-network route.
+
+Find nearby eligible online drivers.
+
+Apply vehicle-type restrictions.
+
+Apply service-category restrictions.
+
+Apply women-driver verification restrictions when required.
+
+Rank eligible drivers by suitability and proximity.
+
+Send a ride request.
+
+Start a configurable acceptance timer.
+
+Handle acceptance, rejection, or timeout.
+
+Try the next eligible driver when necessary.
+
+Confirm the booking only after successful acceptance.
+
+Update customer and driver interfaces in real time.
+
+Use Supabase Realtime or an appropriate WebSocket architecture.
+
+Use secure backend transactions or atomic database operations to prevent multiple drivers from accepting the same ride.
+
+Do not create fake drivers or fake availability.
+
+If no eligible driver is found, return NO_DRIVER_AVAILABLE.
+
+13. RIDE LIFECYCLE
+Implement the following states:
+
+REQUESTED
+→ SEARCHING_DRIVER
+→ DRIVER_ASSIGNED
+→ DRIVER_ARRIVING
+→ DRIVER_ARRIVED
+→ RIDE_STARTED
+→ RIDE_COMPLETED
+
+Additional states:
+
+CANCELLED_BY_CUSTOMER
+
+CANCELLED_BY_DRIVER
+
+NO_DRIVER_AVAILABLE
+
+PAYMENT_PENDING
+
+PAYMENT_COMPLETED
+
+PAYMENT_FAILED
+
+Validate every state transition on the backend.
+
+Maintain a ride event history with timestamps.
+
+Do not allow invalid state transitions.
+
+14. FARE CALCULATION ENGINE
+Create a configurable fare engine.
+
+Example:
+
+Estimated Fare =
+Base Fare
+
+(Route Distance × Per KM Rate)
+
+(Estimated Duration × Per Minute Rate)
+
+Additional Charges.
+
+Maintain separate configurable rates for:
+
+Men's Gear Bike.
+
+Men's Scooty.
+
+Women's Safety Plus Gear Bike.
+
+Women's Safety Plus Scooty.
+
+Admin must be able to configure:
+
+Base fare.
+
+Per-kilometre rate.
+
+Per-minute rate.
+
+Minimum fare.
+
+Additional charges.
+
+Cancellation charges.
+
+Applicable taxes.
+
+Service-specific pricing.
+
+Do not hardcode unverified local transport prices.
+
+Display the estimated fare before booking.
+
+Clearly distinguish estimated fare from final fare.
+
+Calculate the final fare using validated ride information.
+
+15. SUPABASE BACKEND ARCHITECTURE
+Use Supabase as the primary backend.
+
+Technologies:
+
+PostgreSQL.
+
+PostGIS.
+
+Supabase Authentication.
+
+Supabase Realtime.
+
+Supabase Storage.
+
+Row Level Security.
+
+Supabase Edge Functions where appropriate.
+
+Create or extend these database tables:
+
+USER MANAGEMENT:
+
+profiles
+
+customers
+
+drivers
+
+driver_documents
+
+vehicles
+
+GEOGRAPHIC DATA:
+
+districts
+
+taluks
+
+blocks
+
+settlements
+
+villages
+
+panchayats
+
+localities
+
+streets
+
+road_segments
+
+cross_streets
+
+landmarks
+
+postal_codes
+
+locations
+
+map_import_jobs
+
+geographic_coverage
+
+RIDE MANAGEMENT:
+
+ride_requests
+
+rides
+
+ride_tracking
+
+ride_events
+
+driver_live_locations
+
+driver_availability
+
+FARE AND PAYMENT:
+
+fare_settings
+
+fare_estimates
+
+payments
+
+payment_transactions
+
+SAFETY:
+
+women_driver_verification
+
+women_safety_bookings
+
+trusted_emergency_contacts
+
+emergency_alerts
+
+safety_incidents
+
+trip_sharing_sessions
+
+driver_verification_status
+
+COMMUNICATION:
+
+notifications
+
+ratings
+
+customer_feedback
+
+support_tickets
+
+ADMIN:
+
+admin_roles
+
+service_settings
+
+system_audit_logs
+
+Use suitable:
+
+Primary keys.
+
+Foreign keys.
+
+Unique constraints.
+
+Check constraints.
+
+Spatial indexes.
+
+Database indexes.
+
+Timestamps.
+
+Appropriate geometry/geography types.
+
+Transactional operations.
+
+Design the schema to avoid duplicate records and invalid relationships.
+
+Use database migrations instead of destructive schema replacement.
+
+16. SECURITY AND ACCESS CONTROL
+Implement strong security.
+
+Requirements:
+
+Secure authentication.
+
+Role-based access control.
+
+Customer data isolation.
+
+Driver data isolation.
+
+Admin-only management.
+
+Row Level Security.
+
+Backend validation.
+
+Secure API access.
+
+Rate limiting.
+
+Input validation.
+
+Secure document storage.
+
+Safe location-data handling.
+
+Audit logs.
+
+Protection against duplicate ride acceptance.
+
+Roles:
+
+CUSTOMER
+
+DRIVER
+
+ADMIN
+
+SAFETY_ADMIN
+
+Customers must not access other customers' private records.
+
+Drivers must not access other drivers' private information.
+
+Only authorised administrators may review sensitive verification records.
+
+Never expose Supabase service-role keys in frontend code.
+
+Use environment variables for API credentials.
+
+17. ADMIN DASHBOARD
+Create a professional admin dashboard.
+
+Dashboard modules:
+
+Overview
+Total customers.
+
+Total drivers.
+
+Verified drivers.
+
+Pending drivers.
+
+Active rides.
+
+Completed rides.
+
+Cancelled rides.
+
+Revenue statistics.
+
+Service availability.
+
+Customer Management
+Customer profiles.
+
+Ride history.
+
+Account status.
+
+Customer support records.
+
+Driver Management
+Driver registration.
+
+Driver verification.
+
+Vehicle information.
+
+Online/offline status.
+
+Driver performance.
+
+Driver approval and suspension.
+
+Women's Safety Plus
+Women-driver verification queue.
+
+Approved eligible women drivers.
+
+Pending verification.
+
+Women Safety Plus bookings.
+
+Active safety trips.
+
+Emergency alerts.
+
+Safety incidents.
+
+Customer complaints.
+
+Service availability.
+
+Geographic Management
+Districts.
+
+Taluks.
+
+Blocks.
+
+Villages.
+
+Streets.
+
+Road coverage.
+
+Map data imports.
+
+Missing street coverage.
+
+Data source management.
+
+Ride Management
+Live rides.
+
+Ride history.
+
+Driver matching.
+
+Ride cancellations.
+
+Ride monitoring.
+
+Fare Management
+Gear Bike rates.
+
+Scooty rates.
+
+Service-specific pricing.
+
+Additional charges.
+
+Analytics
+Daily rides.
+
+Weekly rides.
+
+Monthly rides.
+
+Service usage.
+
+Vehicle usage.
+
+Driver performance.
+
+Geographic demand.
+
+Revenue reports.
+
+Only authorised administrators can access these features.
+
+18. USER INTERFACE AND DESIGN
+Create a professional, modern, mobile-first ride-booking interface.
+
+Design principles:
+
+Clean layout.
+
+Simple navigation.
+
+Responsive design.
+
+Fast loading.
+
+Clear typography.
+
+Accessible controls.
+
+Professional dashboard.
+
+Consistent design system.
+
+Mobile-friendly map.
+
+Clear booking progress.
+
+Proper loading and error states.
+
+Customer home screen must prominently display:
+
+MEN'S RIDES.
+
+WOMEN'S RIDES – WOMEN SAFETY PLUS.
+
+After choosing a service, display:
+
+GEAR BIKE.
+
+SCOOTY.
+
+Then display:
+
+Pickup location.
+
+Destination.
+
+Map.
+
+Route.
+
+Distance.
+
+Estimated time.
+
+Fare.
+
+Book ride button.
+
+Do not display removed vehicle categories anywhere.
+
+Create separate interfaces for customers, drivers, and administrators.
+
+Do not make buttons decorative. Every displayed action must perform its intended function.
+
+19. PERFORMANCE AND SCALABILITY
+Optimise for low-end Android devices and slower networks.
+
+Implement:
+
+Lazy loading.
+
+Efficient map rendering.
+
+Spatial indexing.
+
+Search optimisation.
+
+Location caching.
+
+Viewport-based map loading.
+
+Efficient GPS update intervals.
+
+Database query optimisation.
+
+Pagination.
+
+API response optimisation.
+
+Reconnection handling.
+
+Proper error handling.
+
+Do not load the entire geographic database on every request.
+
+Use map tiles and spatial queries efficiently.
+
+Design the application for future expansion to additional districts.
+
+20. TESTING AND QUALITY ASSURANCE
+Test actual application workflows.
+
+Customer Testing
+Register.
+
+Login.
+
+Grant GPS permission.
+
+Detect current location.
+
+Search for a small street.
+
+Select pickup.
+
+Select destination.
+
+Calculate actual road route.
+
+Calculate fare.
+
+Select service.
+
+Select vehicle.
+
+Request ride.
+
+Receive driver assignment.
+
+Track driver.
+
+Complete ride.
+
+Check ride history.
+
+Check payment status.
+
+Driver Testing
+Register driver.
+
+Add vehicle.
+
+Submit documents.
+
+Complete verification.
+
+Go online.
+
+Receive ride request.
+
+Accept request.
+
+Navigate to pickup.
+
+Verify OTP.
+
+Start ride.
+
+Update GPS.
+
+Complete ride.
+
+Check earnings.
+
+Women's Safety Testing
+Test:
+
+Verified women-driver matching.
+
+Gear Bike selection.
+
+Scooty selection.
+
+No eligible women driver.
+
+Driver rejection.
+
+Customer cancellation.
+
+Invalid OTP.
+
+Successful OTP.
+
+Emergency SOS.
+
+Trusted contact notifications.
+
+Live trip sharing.
+
+GPS interruption.
+
+Route deviation.
+
+Expired driver verification.
+
+Security Testing
+Test:
+
+Unauthorised admin access.
+
+Customer data isolation.
+
+Driver data isolation.
+
+Invalid vehicle category.
+
+Invalid service category.
+
+Duplicate ride acceptance.
+
+Invalid coordinates.
+
+Invalid state transitions.
+
+Sensitive document access.
+
+Unauthorised emergency record access.
+
+Never mark a test as passed unless it has actually been executed.
+
+21. DEPLOYMENT
+Provide deployment instructions for:
+
+Frontend hosting.
+
+Supabase project setup.
+
+Database migrations.
+
+PostGIS configuration.
+
+Mapping service.
+
+Routing service.
+
+Geocoding service.
+
+Edge Functions.
+
+Environment variables.
+
+HTTPS configuration.
+
+Domain configuration.
+
+Create a complete .env.example file.
+
+Explain exactly where API keys must be obtained.
+
+Never commit real API secrets to GitHub.
+
+Provide local development instructions for Visual Studio Code.
+
+Include installation commands and startup commands.
+
+22. REQUIRED PROJECT DELIVERABLES
+Provide the complete updated project with:
+
+Updated frontend source code.
+
+Backend implementation.
+
+Complete database schema.
+
+SQL migration files.
+
+Updated Cauvery Delta location database.
+
+Geographic import scripts.
+
+OSM data integration.
+
+Map integration.
+
+Real GPS integration.
+
+Road routing integration.
+
+Customer dashboard.
+
+Driver dashboard.
+
+Admin dashboard.
+
+Men's Rides.
+
+Women's Rides – Women Safety Plus.
+
+Gear Bike and Scooty management.
+
+Real driver matching.
+
+Fare engine.
+
+Ride tracking.
+
+Emergency SOS.
+
+Trusted contact integration.
+
+Notifications.
+
+Payment integration.
+
+Security and RLS policies.
+
+Test cases.
+
+Deployment instructions.
+
+Environment variable documentation.
+
+README.md.
+
+Provide the actual file paths and complete source code for all newly created or modified files.
+
+Do not provide incomplete snippets when a complete implementation is required.
+
+Do not silently omit backend functionality.
+
+23. IMPLEMENTATION WORKFLOW
+Work in the following phases.
+
+PHASE 1 – EXISTING PROJECT AUDIT
+
+Inspect all files, architecture, database, frontend, and backend.
+
+Identify existing functionality and missing requirements.
+
+PHASE 2 – DATABASE ARCHITECTURE
+
+Inspect and extend the supplied SQL file.
+
+Prepare safe migrations, constraints, indexes, and RLS policies.
+
+PHASE 3 – GEOGRAPHIC DATA
+
+Integrate verified OSM and administrative data.
+
+Create street-level search and geographic coverage reports.
+
+PHASE 4 – MAP AND GPS
+
+Implement actual location permissions, GPS, map rendering, and road routing.
+
+PHASE 5 – AUTHENTICATION
+
+Implement customer, driver, admin, and safety-admin access.
+
+PHASE 6 – SERVICE AND VEHICLE MANAGEMENT
+
+Implement the strict Men's Rides and Women's Rides structure.
+
+Allow only Gear Bike and Scooty.
+
+PHASE 7 – BOOKING AND DISPATCH
+
+Implement fare calculation, real driver matching, booking, and ride lifecycle.
+
+PHASE 8 – WOMEN SAFETY PLUS
+
+Implement verified women-driver matching, SOS, trusted contacts, trip sharing, and safety monitoring.
+
+PHASE 9 – ADMIN DASHBOARD
+
+Implement driver management, geographic management, fare management, live ride monitoring, and analytics.
+
+PHASE 10 – TESTING
+
+Execute end-to-end and security tests.
+
+Fix actual errors.
+
+PHASE 11 – DEPLOYMENT
+
+Prepare the application for deployment and document all setup requirements.
+
+Do not skip phases.
+
+Do not stop after producing a plan.
+
+Continue implementation until the available environment or missing credentials prevent further progress.
+
+24. NON-NEGOTIABLE RULES
+Preserve the existing application.
+
+Do not create a fake UI-only prototype.
+
+Do not create fake drivers.
+
+Do not fabricate driver availability.
+
+Do not simulate real GPS.
+
+Do not invent geographic information.
+
+Do not claim untested functionality works.
+
+Do not calculate actual road distance using straight-line distance.
+
+Do not assign male drivers to Women Safety Plus.
+
+Do not allow unsupported vehicle categories.
+
+Do not expose sensitive personal information.
+
+Do not expose API secrets.
+
+Do not bypass backend security.
+
+Do not silently replace failed services with mock data.
+
+Do not delete existing data without approval.
+
+Do not report successful notifications unless delivery is confirmed.
+
+Do not report successful payments unless the payment provider confirms them.
+
+Clearly identify any unavailable external service or API key.
+
+Maintain a clear implementation and testing record.
+
+Use production-oriented architecture, error handling, and security practices.
+
+If a feature cannot be completed because an external API, credential, dataset, or service is unavailable, implement the appropriate integration interface where possible and clearly explain what is still required.
+
+Never pretend that an incomplete integration is operational.
+
+25. FINAL PROJECT ACCEPTANCE REPORT
+After implementation, provide a professional engineering report containing:
+
+A. Existing Project Audit
+Original architecture.
+
+Existing working features.
+
+Files modified.
+
+Files created.
+
+Database changes.
+
+B. Functional Status
+For each feature, report:
+
+Fully implemented and tested.
+
+Implemented but awaiting credentials.
+
+Partially implemented.
+
+Not implemented.
+
+Blocked by external dependency.
+
+C. Geographic Coverage
+Districts imported.
+
+Taluks imported.
+
+Villages imported.
+
+Streets imported.
+
+Road geometry available.
+
+Missing street data.
+
+Incomplete coverage areas.
+
+Source and licensing information.
+
+D. Ride Services
+Confirm:
+
+Men's Gear Bike.
+
+Men's Scooty.
+
+Women's Safety Plus Gear Bike.
+
+Women's Safety Plus Scooty.
+
+Confirm backend matching restrictions.
+
+E. Safety
+Report the actual status of:
+
+Women-driver verification.
+
+Emergency SOS.
+
+Trusted contacts.
+
+Live trip sharing.
+
+OTP.
+
+Route deviation.
+
+Safety notifications.
+
+F. Technical Information
+Frontend framework.
+
+Backend architecture.
+
+Database schema.
+
+API integrations.
+
+Environment variables.
+
+Hosting.
+
+Security configuration.
+
+G. Testing
+List:
+
+Tests executed.
+
+Tests passed.
+
+Tests failed.
+
+Known bugs.
+
+Remaining issues.
+
+H. How to Run
+Provide exact VS Code setup instructions:
+
+Install dependencies.
+
+Configure environment variables.
+
+Connect Supabase.
+
+Run database migrations.
+
+Configure map services.
+
+Start the backend.
+
+Start the frontend.
+
+Open the application.
+
+Test customer and driver workflows.
+
+FINAL COMMAND
+Build CAUVERY DELTA MOBILITY as a real, secure, scalable, street-level, GPS-enabled ride-hailing platform.
+
+The highest priorities are:
+
+Accurate Cauvery Delta geographic coverage.
+
+Actual GPS and street-level maps.
+
+Real road-network routing.
+
+Strict Men's and Women's service separation.
+
+Only Gear Bike and Scooty.
+
+Verified women-driver matching.
+
+Reliable real-time ride booking.
+
+Secure Supabase architecture.
+
+Functional customer, driver, and admin dashboards.
+
+Genuine emergency and safety workflows.
+
+Inspect my existing application first.
+
+Use the uploaded requirements and SQL files as the project baseline.
+
+Preserve existing functionality.
+
+Implement, test, document, and deliver the complete working application.
+
+Think like a principal engineer. Build like a professional startup development team. Never sacrifice accuracy, security, or real functionality for appearance.
+
+THE OBJECTIVE IS A WORKING PRODUCT, NOT JUST A BEAUTIFUL DEMO.
+
+எப்படி பயன்படுத்துவது?
+உங்கள் existing project-ஐ coding agent-ல் திறக்கவும்.
+
+Pasted text(6).txt மற்றும் cauvery_delta_locations.sql ஆகிய இரண்டு files-ஐ attach செய்யவும்.
+
+மேலே உள்ள Master Prompt-ஐ paste செய்யவும்.
+
+Agent-க்கு project folder access கொடுக்கவும்.
+
+முதலில் project audit செய்யச் சொல்லி, அதன் பிறகு implementation தொடரச் சொல்லவும்.
+
+என்னுடைய முக்கியமான Professional Recommendation
+உங்கள் project-ல் இந்த மூன்று விஷயங்களுக்கு அதிக முக்கியத்துவம் கொடுக்க வேண்டும்:
+
+Priority
+
+முக்கியமான வேலை
+
+1
+
+Accurate Cauvery Delta street database
+
+2
+
+Real GPS + road routing
+
+3
+
+Secure driver matching + Women Safety Plus
+
+குறிப்பாக, உங்கள் தற்போதைய SQL database ஒரு நல்ல ஆரம்பம். ஆனால் அதில் உள்ள sample streets-ஐ வைத்து முழு Delta region map தயாராகிவிட்டது என்று நினைக்கக்கூடாது.
+
+எனது பரிந்துரை: முதலில் existing application-ஐ உடைக்காமல் Geographic Database + Real Map + GPS ஆகியவற்றைச் சரியாக முடிக்கவும். அதன் பிறகு ride booking மற்றும் driver matching உருவாக்கவும். இதுதான் இந்த project-ஐ உண்மையான startup-level product ஆக மாற்றுவதற்கான சரியான engineering approach.
+
+As this conversation gets longer, ChatGPT may lose track of details from earlier in the chat. Upgrade for more context in every conversation.
+
+
+
+
+⋮⋮⋮⋮

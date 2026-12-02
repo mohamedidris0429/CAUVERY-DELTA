@@ -17,11 +17,13 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { RecaptchaVerifier, signInWithPhoneNumber, signInWithPopup, signOut, type ConfirmationResult, type User } from 'firebase/auth';
 import { auth, db, googleAuthProvider, handleFirestoreError, OperationType } from '../lib/firebase.ts';
 import { DEFAULT_FARE_SETTINGS, getFareConfigKey } from '../lib/fareEngine.ts';
 import type {
+  AppNotification,
   CauveryDistrict,
+  Coupon,
   DriverLiveLocation,
   DriverProfile,
   EmergencyAlert,
@@ -29,9 +31,11 @@ import type {
   GenderDeclared,
   GenderVerified,
   PaymentStatus,
+  PlatformConfig,
   RideRecord,
   RideStatus,
   SafetyIncident,
+  SavedLocation,
   ServiceType,
   SupportTicket,
   TripShare,
@@ -40,12 +44,29 @@ import type {
   UserRole,
   VehicleType,
   VerificationStatus,
+  WalletLedgerEntry,
 } from '../types/mobility.ts';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'nh3881760@gmail.com';
 
 export async function signInWithGoogle(): Promise<User> {
   const res = await signInWithPopup(auth, googleAuthProvider);
+  return res.user;
+}
+
+export async function requestPhoneOtp(
+  phoneNumber: string,
+  recaptchaVerifier: RecaptchaVerifier
+): Promise<ConfirmationResult> {
+  const cleanPhone = phoneNumber.startsWith('+') ? phoneNumber : `+91${phoneNumber.replace(/\D/g, '')}`;
+  return signInWithPhoneNumber(auth, cleanPhone, recaptchaVerifier);
+}
+
+export async function verifyPhoneOtp(
+  confirmationResult: ConfirmationResult,
+  otpCode: string
+): Promise<User> {
+  const res = await confirmationResult.confirm(otpCode.trim());
   return res.user;
 }
 
@@ -68,32 +89,35 @@ export async function checkIsAdmin(user: User | null): Promise<boolean> {
 
 export async function ensureUserProfile(
   user: User,
-  preferredLanguage: 'en' | 'ta' = 'en'
+  preferredLanguage: 'en' | 'ta' = 'en',
+  defaultRole: 'CUSTOMER' | 'DRIVER' = 'CUSTOMER'
 ): Promise<UserProfile> {
   const userRef = doc(db, 'users', user.uid);
   const path = `users/${user.uid}`;
   try {
     const isAdminUser = await checkIsAdmin(user);
     const snap = await getDoc(userRef);
-    const displayName = (user.displayName || user.email?.split('@')[0] || 'Delta Rider').slice(0, 80);
+    const displayName = (user.displayName || user.phoneNumber || user.email?.split('@')[0] || 'Delta User').slice(0, 80);
 
     if (!snap.exists()) {
-      const role: UserRole = isAdminUser ? 'ADMIN' : 'CUSTOMER';
+      const role: UserRole = isAdminUser ? 'ADMIN' : defaultRole;
       const newProfile = {
         uid: user.uid,
         displayName,
         role,
         preferredLanguage,
+        walletBalanceInr: 0,
         accountStatus: 'ACTIVE' as const,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
       await setDoc(userRef, newProfile);
 
-      if (user.email) {
+      if (user.email || user.phoneNumber) {
         await setDoc(doc(db, 'users', user.uid, 'private', 'contact'), {
           uid: user.uid,
-          email: user.email.slice(0, 160),
+          email: (user.email || '').slice(0, 160),
+          phone: (user.phoneNumber || '').slice(0, 20),
           updatedAt: serverTimestamp(),
         });
       }
@@ -103,17 +127,19 @@ export async function ensureUserProfile(
         displayName,
         role,
         preferredLanguage,
+        walletBalanceInr: 0,
         accountStatus: 'ACTIVE',
       };
     }
 
     const existing = snap.data() as UserProfile;
-    if (user.email) {
+    if (user.email || user.phoneNumber) {
       await setDoc(
         doc(db, 'users', user.uid, 'private', 'contact'),
         {
           uid: user.uid,
-          email: user.email.slice(0, 160),
+          email: (user.email || '').slice(0, 160),
+          phone: (user.phoneNumber || '').slice(0, 20),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -158,6 +184,198 @@ export async function updatePrivatePhone(uid: string, email: string, phone: stri
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void
+): Unsubscribe {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as UserProfile) : null);
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, path)
+  );
+}
+
+export function subscribeAllUsersAdmin(onData: (users: UserProfile[]) => void): Unsubscribe {
+  const path = 'users';
+  const q = query(collection(db, 'users'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as UserProfile));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function saveUserFcmToken(uid: string, token: string): Promise<void> {
+  const path = `users/${uid}/fcmTokens/web`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'fcmTokens', 'web'), {
+      userId: uid,
+      token: token.slice(0, 512),
+      platform: 'web',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserFcmToken(uid: string): Promise<void> {
+  const path = `users/${uid}/fcmTokens/web`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'fcmTokens', 'web'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// --- SAVED LOCATIONS (Home, Work, Favourite) ---
+
+export function subscribeSavedLocations(
+  uid: string,
+  onData: (locations: SavedLocation[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/savedLocations`;
+  const q = query(collection(db, 'users', uid, 'savedLocations'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SavedLocation, 'id'>) })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function saveUserLocation(
+  uid: string,
+  input: { title: 'HOME' | 'WORK' | 'FAVOURITE'; label: string; lat: number; lng: number }
+): Promise<void> {
+  const path = `users/${uid}/savedLocations`;
+  try {
+    await addDoc(collection(db, 'users', uid, 'savedLocations'), {
+      userId: uid,
+      title: input.title,
+      label: input.label.trim().slice(0, 200),
+      lat: input.lat,
+      lng: input.lng,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSavedLocation(uid: string, locationId: string): Promise<void> {
+  const path = `users/${uid}/savedLocations/${locationId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'savedLocations', locationId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// --- WALLET & LEDGER ---
+
+export function subscribeWalletLedger(
+  uid: string,
+  onData: (entries: WalletLedgerEntry[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/walletLedger`;
+  const q = query(collection(db, 'users', uid, 'walletLedger'), orderBy('createdAt', 'desc'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WalletLedgerEntry, 'id'>) })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function topUpWallet(uid: string, amountInr: number): Promise<void> {
+  const path = `users/${uid}/walletLedger`;
+  try {
+    await runTransaction(db, async (tx) => {
+      const userRef = doc(db, 'users', uid);
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) throw new Error('User profile not found.');
+      const currentBalance = Number(userSnap.data().walletBalanceInr || 0);
+      const nextBalance = currentBalance + Math.max(1, amountInr);
+
+      tx.update(userRef, {
+        walletBalanceInr: nextBalance,
+        updatedAt: serverTimestamp(),
+      });
+
+      const ledgerRef = doc(collection(db, 'users', uid, 'walletLedger'));
+      tx.set(ledgerRef, {
+        userId: uid,
+        amountInr: Math.max(1, amountInr),
+        type: 'CREDIT',
+        description: `Wallet top-up via UPI / Secure Gateway`,
+        createdAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// --- NOTIFICATIONS ---
+
+export function subscribeNotifications(
+  uid: string,
+  onData: (notifications: AppNotification[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/notifications`;
+  const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AppNotification, 'id'>) })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function markNotificationAsRead(uid: string, notifId: string): Promise<void> {
+  const path = `users/${uid}/notifications/${notifId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'notifications', notifId), { read: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function sendAppNotification(
+  userId: string,
+  title: string,
+  body: string,
+  type: AppNotification['type'] = 'SYSTEM',
+  rideId?: string
+): Promise<void> {
+  const path = `users/${userId}/notifications`;
+  try {
+    const payload: Record<string, unknown> = {
+      userId,
+      title: title.slice(0, 100),
+      body: body.slice(0, 300),
+      type,
+      read: false,
+      createdAt: serverTimestamp(),
+    };
+    if (rideId) {
+      payload.rideId = rideId;
+    }
+    await addDoc(collection(db, 'users', userId, 'notifications'), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
@@ -248,6 +466,37 @@ export async function upsertFareSetting(setting: FareSetting): Promise<void> {
       taxPercent: Number(setting.taxPercent),
       updatedAt: serverTimestamp(),
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribePlatformConfig(onData: (config: PlatformConfig) => void): Unsubscribe {
+  const path = 'platformSettings/commission';
+  return onSnapshot(
+    doc(db, 'platformSettings', 'commission'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData({ id: 'commission', commissionPercent: 15 });
+        return;
+      }
+      const data = snap.data() as Omit<PlatformConfig, 'id'>;
+      onData({ id: snap.id, ...data });
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, path)
+  );
+}
+
+export async function upsertPlatformConfig(commissionPercent: number, adminUid?: string): Promise<void> {
+  const path = 'platformSettings/commission';
+  const safePct = Math.max(0, Math.min(40, Math.round(commissionPercent * 10) / 10));
+  try {
+    const payload: Record<string, unknown> = {
+      commissionPercent: safePct,
+      updatedAt: serverTimestamp(),
+    };
+    if (adminUid) payload.updatedBy = adminUid;
+    await setDoc(doc(db, 'platformSettings', 'commission'), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -476,6 +725,17 @@ export async function adminVerifyDriver(
       womenSafetyPlusVerified: safeWomenVerified,
       updatedAt: serverTimestamp(),
     });
+
+    try {
+      await sendAppNotification(
+        driverUid,
+        'Captain Verification Updated',
+        `Your Captain profile status is now ${updates.verificationStatus}.`,
+        'SYSTEM'
+      );
+    } catch (notifErr) {
+      console.warn('Notification dispatch skipped:', notifErr);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -503,6 +763,10 @@ export async function createRideBooking(input: {
   routeDurationSeconds: number;
   encodedPolyline?: string;
   estimatedFareInr: number;
+  paymentMethod?: 'CASH' | 'UPI' | 'WALLET';
+  scheduledTime?: string;
+  couponCode?: string;
+  discountInr?: number;
 }): Promise<{ rideId: string; otp: string }> {
   const rideRef = doc(collection(db, 'rides'));
   const rideId = rideRef.id;
@@ -511,6 +775,10 @@ export async function createRideBooking(input: {
   const path = `rides/${rideId}`;
 
   try {
+    if (input.paymentMethod === 'WALLET') {
+      throw new Error('Wallet payments require verified server-side settlement. Please choose Cash or UPI.');
+    }
+
     const batch = writeBatch(db);
     batch.set(secretRef, {
       customerId: input.customerId,
@@ -526,7 +794,7 @@ export async function createRideBooking(input: {
       driverVehiclePlate: null,
       serviceType: input.serviceType,
       vehicleType: input.vehicleType,
-      status: 'SEARCHING_DRIVER',
+      status: input.scheduledTime ? 'REQUESTED' : 'SEARCHING_DRIVER',
       pickupLabel: input.pickupLabel.trim().slice(0, 200),
       pickupLat: input.pickupLat,
       pickupLng: input.pickupLng,
@@ -536,6 +804,7 @@ export async function createRideBooking(input: {
       routeDistanceMeters: Math.max(1, Math.round(input.routeDistanceMeters)),
       routeDurationSeconds: Math.max(1, Math.round(input.routeDurationSeconds)),
       estimatedFareInr: Math.max(0, Math.round(input.estimatedFareInr)),
+      paymentMethod: input.paymentMethod || 'CASH',
       paymentStatus: 'PAYMENT_PENDING',
       otpVerified: false,
       createdAt: serverTimestamp(),
@@ -545,19 +814,33 @@ export async function createRideBooking(input: {
     if (input.encodedPolyline && input.encodedPolyline.length <= 7900) {
       ridePayload.encodedPolyline = input.encodedPolyline;
     }
+    if (input.scheduledTime) ridePayload.scheduledTime = input.scheduledTime;
+    if (input.couponCode) ridePayload.couponCode = input.couponCode;
+    if (input.discountInr) ridePayload.discountInr = input.discountInr;
 
     batch.set(rideRef, ridePayload);
     await batch.commit();
 
-    // Immutable audit event after ride exists
     await addDoc(collection(db, 'rides', rideId, 'events'), {
       rideId,
       actorUid: input.customerId,
       fromStatus: 'REQUESTED',
-      toStatus: 'SEARCHING_DRIVER',
+      toStatus: input.scheduledTime ? 'REQUESTED' : 'SEARCHING_DRIVER',
       note: `${input.serviceType} · ${input.vehicleType}`,
       createdAt: serverTimestamp(),
     });
+
+    try {
+      await sendAppNotification(
+        input.customerId,
+        'Ride Booking Confirmed',
+        `Your ${input.vehicleType} ride has been booked. OTP: ${otp}`,
+        'RIDE',
+        rideId
+      );
+    } catch (notifErr) {
+      console.warn('Notification dispatch skipped:', notifErr);
+    }
 
     return { rideId, otp };
   } catch (err) {
@@ -586,7 +869,7 @@ export function subscribeCustomerRides(
     collection(db, 'rides'),
     where('customerId', '==', customerId),
     orderBy('createdAt', 'desc'),
-    limit(20)
+    limit(25)
   );
   return onSnapshot(
     q,
@@ -612,7 +895,6 @@ export function subscribeSearchingRidesForDriver(
     q,
     (snap) => {
       const all = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RideRecord, 'id'>) }));
-      // Strictly enforce vehicle match & Women Safety Plus verified female-only filter in UI too
       const eligible = all.filter((r) => {
         if (r.vehicleType !== driver.vehicleType) return false;
         if (r.serviceType === 'WOMEN_SAFETY_PLUS') {
@@ -665,10 +947,12 @@ export async function acceptRideAtomically(rideId: string, driver: DriverProfile
   const path = `rides/${rideId}`;
   const rideRef = doc(db, 'rides', rideId);
   try {
+    let customerUid = '';
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(rideRef);
       if (!snap.exists()) throw new Error('Ride no longer exists.');
       const ride = snap.data() as Omit<RideRecord, 'id'>;
+      customerUid = ride.customerId;
       if (ride.status !== 'SEARCHING_DRIVER' || ride.driverId) {
         throw new Error('Another Captain has already accepted this ride.');
       }
@@ -686,6 +970,8 @@ export async function acceptRideAtomically(rideId: string, driver: DriverProfile
         driverId: driver.uid,
         driverName: driver.fullName.slice(0, 80),
         driverVehiclePlate: driver.vehiclePlate.slice(0, 20),
+        offeredDriverId: null,
+        offerExpiresAtMs: 0,
         status: 'DRIVER_ASSIGNED',
         updatedAt: serverTimestamp(),
       });
@@ -699,6 +985,130 @@ export async function acceptRideAtomically(rideId: string, driver: DriverProfile
       note: `Accepted by ${driver.fullName} (${driver.vehiclePlate})`,
       createdAt: serverTimestamp(),
     });
+
+    if (customerUid) {
+      try {
+        await sendAppNotification(
+          customerUid,
+          'Captain Assigned',
+          `${driver.fullName} (${driver.vehiclePlate}) is assigned to your ride and approaching pickup.`,
+          'RIDE',
+          rideId
+        );
+      } catch (notifErr) {
+        console.warn('Notification dispatch skipped:', notifErr);
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function activateScheduledRide(rideId: string, customerId: string): Promise<void> {
+  const path = `rides/${rideId}`;
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      status: 'SEARCHING_DRIVER' as RideStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await addDoc(collection(db, 'rides', rideId, 'events'), {
+      rideId,
+      actorUid: customerId,
+      fromStatus: 'REQUESTED',
+      toStatus: 'SEARCHING_DRIVER',
+      note: 'Scheduled ride pickup window reached — searching nearby Captains',
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function assignRideOfferToDriver(
+  rideId: string,
+  driverId: string,
+  offerExpiresAtMs: number
+): Promise<void> {
+  const path = `rides/${rideId}`;
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      offeredDriverId: driverId,
+      offerExpiresAtMs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function rejectRideOffer(rideId: string, driverId: string): Promise<void> {
+  const path = `rides/${rideId}`;
+  const rideRef = doc(db, 'rides', rideId);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists()) return;
+      const data = snap.data() as RideRecord;
+      if (data.status !== 'SEARCHING_DRIVER' || data.driverId) return;
+      const prev = Array.isArray(data.rejectedDriverIds) ? data.rejectedDriverIds : [];
+      const nextRejected = prev.includes(driverId) ? prev : [...prev, driverId].slice(-20);
+      tx.update(rideRef, {
+        rejectedDriverIds: nextRejected,
+        offeredDriverId: null,
+        offerExpiresAtMs: 0,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function markNoDriverAvailable(rideId: string, customerId: string): Promise<void> {
+  const path = `rides/${rideId}`;
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      status: 'NO_DRIVER_AVAILABLE' as RideStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await addDoc(collection(db, 'rides', rideId, 'events'), {
+      rideId,
+      actorUid: customerId,
+      fromStatus: 'SEARCHING_DRIVER',
+      toStatus: 'NO_DRIVER_AVAILABLE',
+      note: 'All nearby eligible Captains declined or timed out',
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function attachRideUpiOrder(rideId: string, orderId: string): Promise<void> {
+  const path = `rides/${rideId}`;
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      upiOrderId: orderId.slice(0, 80),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function confirmRideUpiPayment(
+  rideId: string,
+  orderId: string,
+  paymentId: string
+): Promise<void> {
+  const path = `rides/${rideId}`;
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      upiOrderId: orderId.slice(0, 80),
+      upiPaymentId: paymentId.slice(0, 80),
+      paymentStatus: 'PAYMENT_COMPLETED' as PaymentStatus,
+      updatedAt: serverTimestamp(),
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -708,7 +1118,7 @@ export async function transitionDriverRideStatus(
   ride: RideRecord,
   actorUid: string,
   nextStatus: 'DRIVER_ARRIVING' | 'DRIVER_ARRIVED' | 'RIDE_STARTED' | 'RIDE_COMPLETED' | 'CANCELLED_BY_DRIVER',
-  options?: { submittedOtp?: string; finalFareInr?: number }
+  options?: { submittedOtp?: string; finalFareInr?: number; commissionPercent?: number }
 ): Promise<void> {
   const path = `rides/${ride.id}`;
   const rideRef = doc(db, 'rides', ride.id);
@@ -727,11 +1137,28 @@ export async function transitionDriverRideStatus(
     }
 
     if (nextStatus === 'RIDE_COMPLETED') {
-      payload.finalFareInr = Math.max(0, Math.round(options?.finalFareInr ?? ride.estimatedFareInr));
+      const finalFare = Math.max(0, Math.round(options?.finalFareInr ?? ride.estimatedFareInr));
+      payload.finalFareInr = finalFare;
       payload.paymentStatus = 'PAYMENT_COMPLETED' as PaymentStatus;
     }
 
     await updateDoc(rideRef, payload);
+
+    if (nextStatus === 'RIDE_COMPLETED' && ride.driverId) {
+      const finalFare = Number(payload.finalFareInr ?? ride.estimatedFareInr);
+      const pct = Math.max(0, Math.min(40, options?.commissionPercent ?? 15));
+      const commission = Math.round(finalFare * (pct / 100));
+      const earnings = finalFare - commission;
+      const driverLedgerRef = doc(db, 'drivers', ride.driverId, 'earnings', ride.id);
+      await setDoc(driverLedgerRef, {
+        driverId: ride.driverId,
+        rideId: ride.id,
+        fareInr: finalFare,
+        commissionInr: commission,
+        netEarningsInr: earnings,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     await addDoc(collection(db, 'rides', ride.id, 'events'), {
       rideId: ride.id,
@@ -740,6 +1167,26 @@ export async function transitionDriverRideStatus(
       toStatus: nextStatus,
       createdAt: serverTimestamp(),
     });
+
+    const notifTitles: Record<string, string> = {
+      DRIVER_ARRIVING: 'Captain En Route',
+      DRIVER_ARRIVED: 'Captain Arrived at Pickup',
+      RIDE_STARTED: 'Ride Started',
+      RIDE_COMPLETED: 'Ride Completed',
+      CANCELLED_BY_DRIVER: 'Ride Cancelled by Captain',
+    };
+
+    try {
+      await sendAppNotification(
+        ride.customerId,
+        notifTitles[nextStatus] || 'Ride Update',
+        `Your ride status is now ${nextStatus.replace(/_/g, ' ')}.`,
+        'RIDE',
+        ride.id
+      );
+    } catch (notifErr) {
+      console.warn('Notification dispatch skipped:', notifErr);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -759,6 +1206,18 @@ export async function cancelRideByCustomer(ride: RideRecord, customerId: string)
       toStatus: 'CANCELLED_BY_CUSTOMER',
       createdAt: serverTimestamp(),
     });
+
+    try {
+      await sendAppNotification(
+        customerId,
+        'Ride Cancelled',
+        'Your ride was successfully cancelled.',
+        'RIDE',
+        ride.id
+      );
+    } catch (notifErr) {
+      console.warn('Notification dispatch skipped:', notifErr);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -768,14 +1227,60 @@ export async function submitCustomerRideFeedback(
   rideId: string,
   rating: number,
   feedback: string,
-  paymentStatus: PaymentStatus = 'PAYMENT_COMPLETED'
+  paymentStatus: PaymentStatus = 'PAYMENT_COMPLETED',
+  driverId?: string | null
+): Promise<void> {
+  const path = `rides/${rideId}`;
+  const safeRating = Math.max(1, Math.min(5, Math.round(rating)));
+  try {
+    await updateDoc(doc(db, 'rides', rideId), {
+      rating: safeRating,
+      feedback: feedback.trim().slice(0, 400),
+      paymentStatus,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (driverId) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const drvRef = doc(db, 'drivers', driverId);
+          const drvSnap = await tx.get(drvRef);
+          if (!drvSnap.exists()) return;
+          const drv = drvSnap.data() as DriverProfile;
+          if (drv.lastRatedRideId === rideId) return;
+          const prevCount = typeof drv.ratingCount === 'number' ? drv.ratingCount : 0;
+          const prevAvg = typeof drv.ratingAvg === 'number' ? drv.ratingAvg : 5;
+          const nextCount = prevCount + 1;
+          const nextAvg =
+            prevCount === 0
+              ? safeRating
+              : Math.round(((prevAvg * prevCount + safeRating) / nextCount) * 100) / 100;
+          tx.update(drvRef, {
+            ratingAvg: Math.max(1, Math.min(5, nextAvg)),
+            ratingCount: nextCount,
+            lastRatedRideId: rideId,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      } catch (aggErr) {
+        console.warn('Driver rating aggregation skipped:', aggErr);
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitDriverCustomerRating(
+  rideId: string,
+  rating: number,
+  feedback: string
 ): Promise<void> {
   const path = `rides/${rideId}`;
   try {
     await updateDoc(doc(db, 'rides', rideId), {
-      rating: Math.max(1, Math.min(5, Math.round(rating))),
-      feedback: feedback.trim().slice(0, 400),
-      paymentStatus,
+      customerRating: Math.max(1, Math.min(5, Math.round(rating))),
+      customerFeedback: feedback.trim().slice(0, 400),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -855,6 +1360,31 @@ export function subscribeTripSharePublic(
   );
 }
 
+export async function updateActiveTripShareLocation(
+  shareId: string,
+  lat: number,
+  lng: number,
+  status: string,
+  driverInfo?: { driverId: string; driverName: string }
+): Promise<void> {
+  const path = `tripShares/${shareId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      currentLat: lat,
+      currentLng: lng,
+      status: status.slice(0, 40),
+      updatedAt: serverTimestamp(),
+    };
+    if (driverInfo) {
+      payload.driverId = driverInfo.driverId;
+      payload.driverName = driverInfo.driverName.slice(0, 80);
+    }
+    await updateDoc(doc(db, 'tripShares', shareId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 // --- EMERGENCY SOS & SAFETY INCIDENTS ---
 
 export async function triggerEmergencySos(input: {
@@ -893,6 +1423,18 @@ export async function triggerEmergencySos(input: {
       updatedAt: serverTimestamp(),
     });
 
+    try {
+      await sendAppNotification(
+        input.customerId,
+        'EMERGENCY SOS ALERT TRIGGERED',
+        'Your SOS has been dispatched to Safety Ops and trusted contacts.',
+        'SAFETY',
+        input.rideId
+      );
+    } catch (notifErr) {
+      console.warn('Notification dispatch skipped:', notifErr);
+    }
+
     return alertRef.id;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -902,7 +1444,7 @@ export async function triggerEmergencySos(input: {
 export async function reportSafetyIncident(input: {
   rideId: string;
   reporterUid: string;
-  incidentType: 'ROUTE_DEVIATION' | 'SAFETY_COMPLAINT' | 'VERIFICATION_AUDIT';
+  incidentType: 'ROUTE_DEVIATION' | 'SAFETY_COMPLAINT' | 'VERIFICATION_AUDIT' | 'UNEXPECTED_STOP';
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   description: string;
   lat?: number;
@@ -1024,7 +1566,7 @@ export async function adminUpdateIncidentStatus(
 export async function createSupportTicket(input: {
   userId: string;
   rideId?: string;
-  category: 'SAFETY' | 'FARE' | 'GPS_MAP' | 'ACCOUNT' | 'GENERAL';
+  category: 'SAFETY' | 'FARE' | 'GPS_MAP' | 'ACCOUNT' | 'LOST_AND_FOUND' | 'GENERAL';
   subject: string;
   message: string;
 }): Promise<void> {
@@ -1064,4 +1606,27 @@ export function subscribeMySupportTickets(
     (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }))),
     (err) => handleFirestoreError(err, OperationType.LIST, path)
   );
+}
+
+export function subscribeAllSupportTicketsAdmin(onData: (tickets: SupportTicket[]) => void): Unsubscribe {
+  const path = 'supportTickets';
+  const q = query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }))),
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function adminReplySupportTicket(ticketId: string, adminReply: string): Promise<void> {
+  const path = `supportTickets/${ticketId}`;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), {
+      adminReply: adminReply.trim().slice(0, 800),
+      status: 'RESOLVED',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
 }
