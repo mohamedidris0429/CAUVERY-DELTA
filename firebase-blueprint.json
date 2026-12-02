@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Core user account and role profile for Cauvery Delta Mobility.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["CUSTOMER", "DRIVER", "ADMIN", "SAFETY_ADMIN"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ta"] },
+        "preferredDistrict": { "type": "string", "maxLength": 40 },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "preferredLanguage", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Isolated PII record containing user email and phone number.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "TrustedContact": {
+      "title": "TrustedContact",
+      "description": "Verified emergency contact for Women Safety Plus live trip sharing and SOS.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 20 },
+        "relation": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "verified": { "type": "boolean" },
+        "tripSharingEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phone", "relation", "verified", "tripSharingEnabled", "createdAt", "updatedAt"]
+    },
+    "DriverProfile": {
+      "title": "DriverProfile",
+      "description": "Two-wheeler driver (Captain) profile strictly restricted to GEAR_BIKE or SCOOTY.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "vehicleType": { "type": "string", "enum": ["GEAR_BIKE", "SCOOTY"] },
+        "vehicleModel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "vehiclePlate": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "district": { "type": "string", "enum": ["Thanjavur", "Tiruvarur", "Nagapattinam", "Mayiladuthurai"] },
+        "genderDeclared": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "genderVerified": { "type": "string", "enum": ["UNVERIFIED", "MALE", "FEMALE"] },
+        "womenSafetyPlusVerified": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "SUSPENDED", "REJECTED"] },
+        "isOnline": { "type": "boolean" },
+        "totalTrips": { "type": "number" },
+        "ratingAvg": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "fullName", "vehicleType", "vehicleModel", "vehiclePlate", "district",
+        "genderDeclared", "genderVerified", "womenSafetyPlusVerified", "verificationStatus",
+        "isOnline", "totalTrips", "ratingAvg", "createdAt", "updatedAt"
+      ]
+    },
+    "DriverSensitiveDocument": {
+      "title": "DriverSensitiveDocument",
+      "description": "Consent-verified identity and vehicle document metadata restricted to owner and admin.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docType": { "type": "string", "enum": ["DRIVING_LICENSE", "VEHICLE_RC", "WOMEN_SAFETY_CONSENT_ID"] },
+        "docReference": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "consentConfirmed": { "type": "boolean" },
+        "reviewStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "docType", "docReference", "consentConfirmed", "reviewStatus", "submittedAt"]
+    },
+    "DriverLiveLocation": {
+      "title": "DriverLiveLocation",
+      "description": "Real-time GPS telemetry for verified online drivers.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "vehicleType": { "type": "string", "enum": ["GEAR_BIKE", "SCOOTY"] },
+        "womenSafetyPlusVerified": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "lat", "lng", "accuracyMeters", "vehicleType", "womenSafetyPlusVerified", "isOnline", "updatedAt"]
+    },
+    "Ride": {
+      "title": "Ride",
+      "description": "Ride request and lifecycle record enforcing Men's Rides vs Women Safety Plus and Gear Bike vs Scooty.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 80 },
+        "driverVehiclePlate": { "type": "string", "maxLength": 20 },
+        "serviceType": { "type": "string", "enum": ["MENS_RIDES", "WOMEN_SAFETY_PLUS"] },
+        "vehicleType": { "type": "string", "enum": ["GEAR_BIKE", "SCOOTY"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "REQUESTED", "SEARCHING_DRIVER", "DRIVER_ASSIGNED", "DRIVER_ARRIVING",
+            "DRIVER_ARRIVED", "RIDE_STARTED", "RIDE_COMPLETED",
+            "CANCELLED_BY_CUSTOMER", "CANCELLED_BY_DRIVER", "NO_DRIVER_AVAILABLE"
+          ]
+        },
+        "pickupLabel": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "dropoffLabel": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "dropoffLat": { "type": "number" },
+        "dropoffLng": { "type": "number" },
+        "routeDistanceMeters": { "type": "number" },
+        "routeDurationSeconds": { "type": "number" },
+        "encodedPolyline": { "type": "string", "maxLength": 8000 },
+        "estimatedFareInr": { "type": "number" },
+        "finalFareInr": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAYMENT_PENDING", "PAYMENT_COMPLETED", "PAYMENT_FAILED"] },
+        "otpVerified": { "type": "boolean" },
+        "submittedOtp": { "type": "string", "maxLength": 6 },
+        "shareToken": { "type": "string", "maxLength": 64 },
+        "rating": { "type": "number" },
+        "feedback": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerId", "customerName", "serviceType", "vehicleType", "status",
+        "pickupLabel", "pickupLat", "pickupLng", "dropoffLabel", "dropoffLat", "dropoffLng",
+        "routeDistanceMeters", "routeDurationSeconds", "estimatedFareInr",
+        "paymentStatus", "otpVerified", "createdAt", "updatedAt"
+      ]
+    },
+    "RideSecret": {
+      "title": "RideSecret",
+      "description": "Customer-only ride OTP verification secret.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "otp": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "otp", "createdAt"]
+    },
+    "RideEvent": {
+      "title": "RideEvent",
+      "description": "Immutable state transition audit event for a ride.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "actorUid", "toStatus", "createdAt"]
+    },
+    "FareSetting": {
+      "title": "FareSetting",
+      "description": "Admin-configurable fare matrix per serviceType and vehicleType.",
+      "type": "object",
+      "properties": {
+        "serviceType": { "type": "string", "enum": ["MENS_RIDES", "WOMEN_SAFETY_PLUS"] },
+        "vehicleType": { "type": "string", "enum": ["GEAR_BIKE", "SCOOTY"] },
+        "baseFareInr": { "type": "number" },
+        "perKmInr": { "type": "number" },
+        "perMinInr": { "type": "number" },
+        "minimumFareInr": { "type": "number" },
+        "cancellationFeeInr": { "type": "number" },
+        "platformChargeInr": { "type": "number" },
+        "taxPercent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serviceType", "vehicleType", "baseFareInr", "perKmInr", "perMinInr",
+        "minimumFareInr", "cancellationFeeInr", "platformChargeInr", "taxPercent", "updatedAt"
+      ]
+    },
+    "EmergencyAlert": {
+      "title": "EmergencyAlert",
+      "description": "Auditable Emergency SOS alert triggered during a ride.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "status": { "type": "string", "enum": ["TRIGGERED", "ACKNOWLEDGED", "RESOLVED"] },
+        "deliveryStatus": { "type": "string", "maxLength": 160 },
+        "trustedContactsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "customerId", "lat", "lng", "accuracyMeters", "status", "deliveryStatus", "trustedContactsCount", "createdAt", "updatedAt"]
+    },
+    "SafetyIncident": {
+      "title": "SafetyIncident",
+      "description": "Route deviation alerts and safety complaints.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentType": { "type": "string", "enum": ["ROUTE_DEVIATION", "SOS_ALERT", "SAFETY_COMPLAINT", "VERIFICATION_AUDIT"] },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "description": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "UNDER_REVIEW", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "reporterUid", "incidentType", "severity", "description", "status", "createdAt", "updatedAt"]
+    },
+    "TripShare": {
+      "title": "TripShare",
+      "description": "Live trip sharing session linked to a ride.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 80 },
+        "vehicleType": { "type": "string", "enum": ["GEAR_BIKE", "SCOOTY"] },
+        "serviceType": { "type": "string", "enum": ["MENS_RIDES", "WOMEN_SAFETY_PLUS"] },
+        "pickupLabel": { "type": "string", "maxLength": 200 },
+        "dropoffLabel": { "type": "string", "maxLength": 200 },
+        "currentLat": { "type": "number" },
+        "currentLng": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "customerId", "customerName", "vehicleType", "serviceType", "pickupLabel", "dropoffLabel", "status", "active", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer or driver support request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rideId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["SAFETY", "FARE", "GPS_MAP", "ACCOUNT", "GENERAL"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized admin or safety admin record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["ADMIN", "SAFETY_ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles isolated by owner and admin."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Isolated PII contact info."
+    },
+    "/users/{userId}/trustedContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/TrustedContact" },
+      "description": "Trusted emergency contacts for Women Safety Plus."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverProfile" },
+      "description": "Verified two-wheeler driver profiles."
+    },
+    "/drivers/{driverId}/sensitiveDocs/{docId}": {
+      "schema": { "$ref": "#/entities/DriverSensitiveDocument" },
+      "description": "Sensitive driver verification documents."
+    },
+    "/driverLocations/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverLiveLocation" },
+      "description": "Live GPS positions for verified online drivers."
+    },
+    "/rides/{rideId}": {
+      "schema": { "$ref": "#/entities/Ride" },
+      "description": "Ride lifecycle documents."
+    },
+    "/rides/{rideId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/RideSecret" },
+      "description": "Customer-only ride OTP secret."
+    },
+    "/rides/{rideId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/RideEvent" },
+      "description": "Immutable ride transition audit log."
+    },
+    "/fareSettings/{configId}": {
+      "schema": { "$ref": "#/entities/FareSetting" },
+      "description": "Configurable fare rules by service and vehicle."
+    },
+    "/emergencyAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/EmergencyAlert" },
+      "description": "Emergency SOS incident records."
+    },
+    "/safetyIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/SafetyIncident" },
+      "description": "Route deviation and safety complaints."
+    },
+    "/tripShares/{shareId}": {
+      "schema": { "$ref": "#/entities/TripShare" },
+      "description": "Live trip sharing sessions."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer & driver support tickets."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role grants."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Cauvery Delta Mobility",
+  "description": "Location-aware two-wheeler ride-hailing platform for the Core Cauvery Delta region featuring Men's Rides, Women's Rides – Women Safety Plus, Gear Bike & Scooty dispatch, real-time GPS, and road-network routing.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
